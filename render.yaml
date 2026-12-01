@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: btc-xau-signal-dashboard
+    runtime: python
+    region: singapore
+    plan: free
+    buildCommand: ""
+    startCommand: python server.py
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.0

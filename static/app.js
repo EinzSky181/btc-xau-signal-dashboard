@@ -1,0 +1,1049 @@
+/* ==========================================================================
+   BTC & XAUUSD Buy Entry Signal Dashboard — Interactive Terminal Controller
+   ========================================================================== */
+
+(() => {
+  const state = {
+    activeSymbol: localStorage.getItem("sig_symbol") || "BTCUSD",
+    tf: localStorage.getItem("sig_tf") || "15m",
+    mode: localStorage.getItem("sig_mode_v2") || "smc_fvg",
+    entryMode: "market",
+    soundEnabled: localStorage.getItem("sig_sound") === "1",
+    autoRefresh: true,
+    refreshIntervalSec: 10,
+    countdown: 10,
+    layers: {
+      smc: true,
+      ema9: true,
+      ema20: true,
+      ema50: true,
+      ema200: true,
+      vwap: true,
+      levels: true,
+      markers: true,
+    },
+    data: null,
+    lastAlertKey: {},
+    isFetching: false,
+  };
+
+  // Lightweight Charts handles
+  let priceChart = null;
+  let candleSeries = null;
+  let ema9Series = null;
+  let ema20Series = null;
+  let ema50Series = null;
+  let ema200Series = null;
+  let vwapSeries = null;
+  let activePriceLines = [];
+
+  let rsiChart = null;
+  let rsiSeries = null;
+  let syncingRange = false;
+
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- Formatters ----------
+  function fmtPrice(v, dec = 2) {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) return "--";
+    return Number(v).toLocaleString("en-US", {
+      minimumFractionDigits: dec,
+      maximumFractionDigits: dec,
+    });
+  }
+
+  function fmtWib(unixSec) {
+    const d = new Date(unixSec * 1000);
+    // Display in Asia/Jakarta (WIB, UTC+7)
+    return new Intl.DateTimeFormat("id-ID", {
+      timeZone: "Asia/Jakarta",
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(d);
+  }
+
+  function showToast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  // ---------- Sound Chime (Web Audio API) ----------
+  function playBuyChime(strong = false) {
+    if (!state.soundEnabled) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AudioCtx();
+      const notes = strong ? [587.33, 880, 1174.66] : [523.25, 783.99];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + i * 0.12;
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.14, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.38);
+      });
+    } catch (_) {
+      // Ignore audio block errors before user gesture
+    }
+  }
+
+  // ---------- Initialize Lightweight Charts ----------
+  function initCharts() {
+    const commonLayout = {
+      background: { type: "solid", color: "#0b111d" },
+      textColor: "#94a3b8",
+      fontFamily: "JetBrains Mono, Consolas, monospace",
+      fontSize: 11,
+    };
+    const commonGrid = {
+      vertLines: { color: "rgba(148, 163, 184, 0.06)" },
+      horzLines: { color: "rgba(148, 163, 184, 0.07)" },
+    };
+
+    const priceEl = $("price-chart");
+    priceChart = LightweightCharts.createChart(priceEl, {
+      layout: commonLayout,
+      grid: commonGrid,
+      crosshair: {
+        mode: LightweightCharts.CrosshairMode.Normal,
+        vertLine: { color: "rgba(148,163,184,0.35)", labelBackgroundColor: "#1e293b" },
+        horzLine: { color: "rgba(148,163,184,0.35)", labelBackgroundColor: "#1e293b" },
+      },
+      rightPriceScale: {
+        borderColor: "rgba(148, 163, 184, 0.14)",
+        scaleMargins: { top: 0.12, bottom: 0.12 },
+      },
+      timeScale: {
+        borderColor: "rgba(148, 163, 184, 0.14)",
+        timeVisible: true,
+        secondsVisible: false,
+      },
+      localization: {
+        timeFormatter: (t) => fmtWib(t) + " WIB",
+      },
+    });
+
+    candleSeries = priceChart.addCandlestickSeries({
+      upColor: "#10b981",
+      downColor: "#f43f5e",
+      borderVisible: false,
+      wickUpColor: "#10b981",
+      wickDownColor: "#f43f5e",
+    });
+
+    ema9Series = priceChart.addLineSeries({
+      color: "#2dd4bf",
+      lineWidth: 1.3,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+    ema20Series = priceChart.addLineSeries({
+      color: "#38bdf8",
+      lineWidth: 1.5,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+    ema50Series = priceChart.addLineSeries({
+      color: "#f59e0b",
+      lineWidth: 1.5,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+    ema200Series = priceChart.addLineSeries({
+      color: "#a78bfa",
+      lineWidth: 1.8,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+    vwapSeries = priceChart.addLineSeries({
+      color: "#f472b6",
+      lineWidth: 1.2,
+      lineStyle: LightweightCharts.LineStyle.Dashed,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+
+    // RSI Sub-Chart
+    const rsiEl = $("rsi-chart");
+    rsiChart = LightweightCharts.createChart(rsiEl, {
+      layout: commonLayout,
+      grid: commonGrid,
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      rightPriceScale: {
+        borderColor: "rgba(148, 163, 184, 0.14)",
+        scaleMargins: { top: 0.12, bottom: 0.12 },
+      },
+      timeScale: {
+        borderColor: "rgba(148, 163, 184, 0.14)",
+        timeVisible: true,
+        secondsVisible: false,
+      },
+      localization: {
+        timeFormatter: (t) => fmtWib(t) + " WIB",
+      },
+    });
+
+    rsiSeries = rsiChart.addLineSeries({
+      color: "#38bdf8",
+      lineWidth: 1.8,
+      priceLineVisible: false,
+    });
+    rsiSeries.createPriceLine({
+      price: 70,
+      color: "rgba(244, 63, 94, 0.45)",
+      lineWidth: 1,
+      lineStyle: LightweightCharts.LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: "OB",
+    });
+    rsiSeries.createPriceLine({
+      price: 50,
+      color: "rgba(148, 163, 184, 0.28)",
+      lineWidth: 1,
+      lineStyle: LightweightCharts.LineStyle.Dotted,
+      axisLabelVisible: false,
+      title: "",
+    });
+    rsiSeries.createPriceLine({
+      price: 30,
+      color: "rgba(16, 185, 129, 0.48)",
+      lineWidth: 1,
+      lineStyle: LightweightCharts.LineStyle.Dashed,
+      axisLabelVisible: true,
+      title: "OS",
+    });
+
+    // Synchronize visible time range between price and RSI charts
+    priceChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+      if (syncingRange || !range) return;
+      syncingRange = true;
+      rsiChart.timeScale().setVisibleLogicalRange(range);
+      syncingRange = false;
+    });
+    rsiChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+      if (syncingRange || !range) return;
+      syncingRange = true;
+      priceChart.timeScale().setVisibleLogicalRange(range);
+      syncingRange = false;
+    });
+
+    // Crosshair OHLC readout
+    priceChart.subscribeCrosshairMove((param) => {
+      if (!param || !param.time) {
+        renderLatestOhlc();
+        return;
+      }
+      const c = param.seriesData.get(candleSeries);
+      if (c) {
+        $("oh-o").textContent = fmtPrice(c.open);
+        $("oh-h").textContent = fmtPrice(c.high);
+        $("oh-l").textContent = fmtPrice(c.low);
+        $("oh-c").textContent = fmtPrice(c.close);
+        $("oh-c").style.color = c.close >= c.open ? "#34d399" : "#fb7185";
+      }
+      const e20 = param.seriesData.get(ema20Series);
+      const e50 = param.seriesData.get(ema50Series);
+      if (e20 && e20.value !== undefined) $("oh-e20").textContent = fmtPrice(e20.value);
+      if (e50 && e50.value !== undefined) $("oh-e50").textContent = fmtPrice(e50.value);
+    });
+
+    // Responsive ResizeObserver (rAF-debounced to avoid ResizeObserver loop notice)
+    let rafResize = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(rafResize);
+      rafResize = requestAnimationFrame(() => {
+        if (priceEl.clientWidth > 0) {
+          priceChart.applyOptions({ width: priceEl.clientWidth, height: 400 });
+          rsiChart.applyOptions({ width: rsiEl.clientWidth, height: 115 });
+        }
+      });
+    });
+    ro.observe(priceEl);
+  }
+
+  function renderLatestOhlc() {
+    if (!state.data) return;
+    const asset = state.data.assets[state.activeSymbol];
+    if (!asset || !asset.chart || !asset.chart.candles.length) return;
+    const last = asset.chart.candles[asset.chart.candles.length - 1];
+    const ind = asset.signal.indicators;
+    $("oh-o").textContent = fmtPrice(last.open);
+    $("oh-h").textContent = fmtPrice(last.high);
+    $("oh-l").textContent = fmtPrice(last.low);
+    $("oh-c").textContent = fmtPrice(last.close);
+    $("oh-c").style.color = last.close >= last.open ? "#34d399" : "#fb7185";
+    $("oh-e20").textContent = fmtPrice(ind.ema20);
+    $("oh-e50").textContent = fmtPrice(ind.ema50);
+    $("oh-atr").textContent = fmtPrice(ind.atr14);
+    $("oh-adx").textContent = ind.adx14 !== null ? ind.adx14.toFixed(1) : "--";
+  }
+
+  // ---------- Render Dual Hero Cards ----------
+  function scoreColor(code, score) {
+    if (code === "strong_buy") return "#10b981";
+    if (code === "buy") return "#22c55e";
+    if (code === "watch") return "#f59e0b";
+    return score >= 45 ? "#94a3b8" : "#64748b";
+  }
+
+  function wrColor(wr) {
+    if (wr === null || wr === undefined) return "#94a3b8";
+    if (wr >= 55) return "#34d399";
+    if (wr >= 45) return "#fcd34d";
+    return "#fb7185";
+  }
+
+  function fmtPf(pf) {
+    if (pf === null || pf === undefined) return "--";
+    return pf >= 99 ? "∞" : pf.toFixed(2);
+  }
+
+  function modeDisplayLabel(mode) {
+    if (mode === "fibox_v2") return "FIBOX$SMC V2";
+    if (mode === "smc_fvg") return "SMC / FVG";
+    if (mode === "scalping") return "SCALPING";
+    if (mode === "sniper_tight") return "SNIPER TIGHT SL";
+    return (mode || "").toUpperCase();
+  }
+
+  function renderHeroCard(prefix, asset) {
+    const tk = asset.ticker;
+    const sig = asset.signal;
+    const tp = sig.trade_plan;
+    const st = asset.history.stats;
+    const smc = sig.smc || {};
+
+    $(`${prefix}-price`).textContent = "$" + fmtPrice(tk.last);
+    const chgEl = $(`${prefix}-chg`);
+    const sign = tk.change_pct >= 0 ? "+" : "";
+    chgEl.textContent = `${sign}${tk.change_pct.toFixed(2)}%`;
+    chgEl.className = `pct-pill mono ${tk.change_pct >= 0 ? "up" : "down"}`;
+
+    if (prefix === "btc") {
+      $("btc-hl").textContent = `24h H: $${fmtPrice(tk.high_24h)} • L: $${fmtPrice(tk.low_24h)}`;
+    } else if (prefix === "xau") {
+      const refEl = $("xau-spot-ref");
+      if (asset.spot_ref) {
+        refEl.style.display = "inline-flex";
+        refEl.textContent = `Spot Ref (Swissquote): ${fmtPrice(asset.spot_ref.bid)} / ${fmtPrice(asset.spot_ref.ask)} • Spread ${asset.spot_ref.spread_pips} pips`;
+      } else {
+        refEl.style.display = "none";
+      }
+    }
+
+    const vEl = $(`${prefix}-verdict`);
+    vEl.textContent = sig.verdict;
+    vEl.className = `verdict-badge ${sig.verdict_code}`;
+
+    // Radial SVG gauge (circumference = 2 * pi * 30 = 188.5)
+    const circ = 188.5;
+    const pct = Math.max(0, Math.min(100, sig.score)) / 100;
+    const gEl = $(`${prefix}-gauge`);
+    gEl.style.strokeDashoffset = (circ * (1 - pct)).toFixed(2);
+    gEl.setAttribute("stroke", scoreColor(sig.verdict_code, sig.score));
+    $(`${prefix}-score`).textContent = sig.score;
+
+    $(`${prefix}-limit`).textContent = `${fmtPrice(tp.limit_zone_low)}–${fmtPrice(tp.limit_zone_high)}`;
+    $(`${prefix}-sl`).textContent = fmtPrice(tp.sl.price);
+    $(`${prefix}-tp1-lbl`).textContent = `TP1 (${tp.tp1.rr})`;
+    $(`${prefix}-tp2-lbl`).textContent = `TP2 (${tp.tp2.rr})`;
+    $(`${prefix}-tp1`).textContent = fmtPrice(tp.tp1.price);
+    $(`${prefix}-tp2`).textContent = fmtPrice(tp.tp2.price);
+
+    // Hero Win Rate & Total Trade Performance Strip
+    const wrEl = $(`${prefix}-wr`);
+    wrEl.textContent = st.win_rate_tp1 !== null ? `${st.win_rate_tp1.toFixed(1)}%` : "N/A";
+    wrEl.style.color = wrColor(st.win_rate_tp1);
+    $(`${prefix}-wl`).textContent = `${st.hit_tp1}W / ${st.stopped}L`;
+
+    $(`${prefix}-trades`).textContent = `${st.total_trades}`;
+    $(`${prefix}-open`).textContent = `${st.closed_trades} closed • ${st.open} open`;
+
+    const netEl = $(`${prefix}-netr`);
+    const netSign = st.net_r > 0 ? "+" : "";
+    netEl.textContent = `${netSign}${st.net_r.toFixed(2)}R`;
+    netEl.style.color = st.net_r > 0 ? "#34d399" : st.net_r < 0 ? "#fb7185" : "#94a3b8";
+    $(`${prefix}-pf`).textContent = `PF ${fmtPf(st.profit_factor)}`;
+
+    // MTF Pills
+    const mtfWrap = $(`${prefix}-mtf-pills`);
+    mtfWrap.innerHTML = asset.mtf
+      .map((m) => `<span class="mtf-dot-pill ${m.bias}" title="${m.label}: ${m.bias} (RSI ${m.rsi ?? '--'})">${m.label}</span>`)
+      .join("");
+
+    // SMC / FiboX$SMC V2 quick summary tag
+    if (sig.fibox_v2) {
+      const fv = sig.fibox_v2;
+      $(`${prefix}-smc-tag`).textContent = `V2 H1:${fv.h1_condition} • ${fv.model} • ${fv.gates_passed}/8 Lulus`;
+    } else {
+      const fvgCnt = (smc.fvgs || []).length;
+      const obCnt = (smc.obs || []).length;
+      const zoneTxt = smc.in_ote ? "OTE" : smc.in_discount ? "Discount" : "Premium";
+      $(`${prefix}-smc-tag`).textContent = `SMC: ${fvgCnt} FVG • ${obCnt} OB • ${zoneTxt}`;
+    }
+    $(`${prefix}-hint`).textContent = sig.verdict_hint;
+  }
+
+  // ---------- Render Active Chart & Layers ----------
+  function renderChart(asset) {
+    if (!asset.chart) return;
+    const ch = asset.chart;
+    const tp = asset.signal.trade_plan;
+    const ind = asset.signal.indicators;
+    const smc = asset.signal.smc || {};
+
+    $("chart-title").textContent = `${asset.symbol.short} • ${asset.tf_label} Live Chart`;
+    $("chart-mode-chip").textContent = modeDisplayLabel(state.mode);
+
+    candleSeries.setData(ch.candles);
+    ema9Series.setData(state.layers.ema9 && ch.ema9 ? ch.ema9 : []);
+    ema20Series.setData(state.layers.ema20 ? ch.ema20 : []);
+    ema50Series.setData(state.layers.ema50 ? ch.ema50 : []);
+    ema200Series.setData(state.layers.ema200 ? ch.ema200 : []);
+    vwapSeries.setData(state.layers.vwap ? ch.vwap : []);
+
+    // Historical Buy Entry Markers
+    if (state.layers.markers && asset.history.chart_markers.length) {
+      const markers = asset.history.chart_markers.map((m) => ({
+        time: m.time,
+        position: "belowBar",
+        color: m.verdict_code === "strong_buy" ? "#10b981" : "#34d399",
+        shape: "arrowUp",
+        text: `${m.verdict_code === "strong_buy" ? "S-BUY" : "BUY"} (${m.score})`,
+      }));
+      candleSeries.setMarkers(markers);
+    } else {
+      candleSeries.setMarkers([]);
+    }
+
+    // Clear old horizontal price lines
+    activePriceLines.forEach((pl) => {
+      try { candleSeries.removePriceLine(pl); } catch (_) {}
+    });
+    activePriceLines = [];
+
+    // SMC / FVG Overlays (Active Bullish FVG, Order Block, Equilibrium 50%)
+    if (state.layers.smc && smc) {
+      if (smc.fvgs && smc.fvgs.length > 0) {
+        const f = smc.fvgs[0];
+        activePriceLines.push(
+          candleSeries.createPriceLine({
+            price: f.top,
+            color: "#c084fc",
+            lineWidth: 1.5,
+            lineStyle: LightweightCharts.LineStyle.Solid,
+            axisLabelVisible: true,
+            title: f.tapped_now ? "FVG TOP (TAP)" : "FVG TOP",
+          })
+        );
+        activePriceLines.push(
+          candleSeries.createPriceLine({
+            price: f.bottom,
+            color: "rgba(192, 132, 252, 0.8)",
+            lineWidth: 1.5,
+            lineStyle: LightweightCharts.LineStyle.Dashed,
+            axisLabelVisible: true,
+            title: "FVG BOT",
+          })
+        );
+      }
+      if (smc.obs && smc.obs.length > 0) {
+        const ob = smc.obs[0];
+        activePriceLines.push(
+          candleSeries.createPriceLine({
+            price: ob.high,
+            color: "rgba(56, 189, 248, 0.7)",
+            lineWidth: 1,
+            lineStyle: LightweightCharts.LineStyle.Dotted,
+            axisLabelVisible: true,
+            title: ob.tapped_now ? "BULL OB (TAP)" : "BULL OB",
+          })
+        );
+      }
+      if (asset.signal.fibox_v2 && asset.signal.fibox_v2.fibo) {
+        // Plot all 4 Fibonacci V2 H1 Retracement Levels + BOS H1 directly on chart!
+        const fb = asset.signal.fibox_v2.fibo;
+        const fibDefs = [
+          { price: fb.r382, color: "rgba(250, 204, 21, 0.55)", title: "FIBO R0.382" },
+          { price: fb.r500, color: "rgba(251, 146, 60, 0.65)", title: "FIBO R0.500" },
+          { price: fb.r618, color: "rgba(16, 185, 129, 0.72)", title: "FIBO R0.618" },
+          { price: fb.r786, color: "rgba(192, 132, 252, 0.70)", title: "FIBO R0.786" },
+        ];
+        fibDefs.forEach((fd) => {
+          activePriceLines.push(
+            candleSeries.createPriceLine({
+              price: fd.price,
+              color: fd.color,
+              lineWidth: 1,
+              lineStyle: LightweightCharts.LineStyle.Dashed,
+              axisLabelVisible: true,
+              title: fd.title,
+            })
+          );
+        });
+        if (asset.signal.fibox_v2.bos_h1_level) {
+          activePriceLines.push(
+            candleSeries.createPriceLine({
+              price: asset.signal.fibox_v2.bos_h1_level,
+              color: "#eab308",
+              lineWidth: 1.5,
+              lineStyle: LightweightCharts.LineStyle.Solid,
+              axisLabelVisible: true,
+              title: "BOS H1",
+            })
+          );
+        }
+      } else if (smc.equilibrium) {
+        activePriceLines.push(
+          candleSeries.createPriceLine({
+            price: smc.equilibrium,
+            color: "rgba(148, 163, 184, 0.45)",
+            lineWidth: 1,
+            lineStyle: LightweightCharts.LineStyle.LargeDashed,
+            axisLabelVisible: true,
+            title: "EQ 50%",
+          })
+        );
+      }
+    }
+
+    if (state.layers.levels) {
+      const defs = [
+        { price: tp.tp3.price, color: "rgba(16, 185, 129, 0.55)", style: 2, title: `TP3 (${tp.tp3.rr})` },
+        { price: tp.tp2.price, color: "rgba(16, 185, 129, 0.78)", style: 2, title: `TP2 (${tp.tp2.rr})` },
+        { price: tp.tp1.price, color: "#10b981", style: 2, title: `TP1 (${tp.tp1.rr})` },
+        { price: tp.limit_entry_mid, color: "#38bdf8", style: 1, title: "LIMIT ZONE" },
+        { price: tp.sl.price, color: "#f43f5e", style: 2, title: "SL" },
+      ];
+      defs.forEach((d) => {
+        activePriceLines.push(
+          candleSeries.createPriceLine({
+            price: d.price,
+            color: d.color,
+            lineWidth: 1.5,
+            lineStyle: d.style,
+            axisLabelVisible: true,
+            title: d.title,
+          })
+        );
+      });
+    }
+
+    // RSI sub-chart
+    rsiSeries.setData(ch.rsi14);
+    $("sub-rsi").textContent = ind.rsi14 !== null ? ind.rsi14.toFixed(1) : "--";
+    $("sub-stoch").textContent =
+      ind.stoch_k !== null && ind.stoch_d !== null
+        ? `${ind.stoch_k.toFixed(0)} / ${ind.stoch_d.toFixed(0)}`
+        : "--";
+    const mh = ind.macd_hist;
+    const mhEl = $("sub-macd");
+    mhEl.textContent = mh !== null ? (mh >= 0 ? "+" : "") + mh.toFixed(3) : "--";
+    mhEl.style.color = mh >= 0 ? "#34d399" : "#fb7185";
+    $("sub-pattern").textContent = `Candle: ${ind.pattern}${ind.bull_div ? " • ★ Bullish Div!" : ""}`;
+
+    renderLatestOhlc();
+  }
+
+  // ---------- Render Right Column (Setup, Checklist, MTF, Calc) ----------
+  function renderDetails(asset) {
+    const sig = asset.signal;
+    const tp = sig.trade_plan;
+    const unit = asset.symbol.pip_unit;
+
+    $("setup-panel-title").textContent = `Rencana Buy Entry • ${asset.symbol.short} (${asset.tf_label})`;
+
+    const banner = $("detail-verdict-banner");
+    banner.className = `verdict-banner ${sig.verdict_code}`;
+    $("detail-verdict-text").textContent = sig.verdict;
+    $("detail-verdict-text").style.color = scoreColor(sig.verdict_code, sig.score);
+    $("detail-score-text").textContent = `${sig.score}/100`;
+    $("detail-hint").textContent = sig.verdict_hint;
+
+    // SMC / FVG Live Chips
+    const smc = sig.smc || {};
+    const fvgLen = (smc.fvgs || []).length;
+    const obLen = (smc.obs || []).length;
+    const chips = [
+      `<span class="smc-chip ${smc.bos_bull ? "on" : ""}">${smc.bos_bull ? "✓ BOS Bullish" : "○ No BOS"}</span>`,
+      `<span class="smc-chip ${smc.fvg_tapped ? "fvg" : fvgLen ? "warn" : ""}">${smc.fvg_tapped ? "★ FVG Tapped" : fvgLen ? `◆ ${fvgLen} FVG Aktif` : "○ 0 FVG"}</span>`,
+      `<span class="smc-chip ${smc.ob_tapped ? "on" : obLen ? "warn" : ""}">${smc.ob_tapped ? "★ OB Tapped" : obLen ? `■ ${obLen} Bull OB` : "○ 0 OB"}</span>`,
+      `<span class="smc-chip ${smc.ssl_sweep ? "on" : ""}">${smc.ssl_sweep ? "⚡ SSL Sweep" : "○ No Sweep"}</span>`,
+      `<span class="smc-chip ${smc.in_ote || smc.in_discount ? "on" : "warn"}">${smc.in_ote ? "OTE" : smc.in_discount ? "Discount" : "Premium"} (${smc.pos_pct ?? "--"}%)</span>`,
+    ];
+    $("smc-chips-row").innerHTML = chips.join("");
+
+    // FiboX$SMC V2 dedicated card
+    const fiboxCard = $("fibox-card");
+    if (sig.fibox_v2) {
+      const fv = sig.fibox_v2;
+      const fb = fv.fibo;
+      fiboxCard.classList.add("show");
+      $("fibox-model-badge").textContent = `FO PHYSICS V2 • H1 ${fv.h1_condition} • MODEL: ${fv.model}`;
+      $("fibox-gates-badge").textContent = `${fv.gates_passed}/${fv.gates_total} LULUS`;
+      $("fibox-gates-badge").style.color = fv.gates_passed === 8 ? "#34d399" : "#fcd34d";
+      $("fb-382").textContent = fmtPrice(fb.r382);
+      $("fb-500").textContent = fmtPrice(fb.r500);
+      $("fb-618").textContent = fmtPrice(fb.r618);
+      $("fb-786").textContent = fmtPrice(fb.r786);
+      $("fibox-anchor").textContent = `H1 Impuls: ${fmtPrice(fb.hl)} → ${fmtPrice(fb.hh)} (Depth ${fb.depth_pct}%)`;
+      $("fibox-fbr").textContent = `False BO H1: ${fv.false_breakout_rate !== null ? fv.false_breakout_rate + "%" : "N/A"}`;
+    } else {
+      fiboxCard.classList.remove("show");
+    }
+
+    $("tp-market").textContent = "$" + fmtPrice(tp.entry_market);
+    $("tp-sup-res").textContent = `Demand/POI: $${fmtPrice(tp.nearest_support)} • BSL/Res: $${fmtPrice(tp.nearest_resistance)}`;
+    $("tp-limit-zone").textContent = `$${fmtPrice(tp.limit_zone_low)} – $${fmtPrice(tp.limit_zone_high)}`;
+
+    $("tp-sl").textContent = "$" + fmtPrice(tp.sl.price);
+    const slBadge = $("tp-sl-badge");
+    const slStyle = tp.sl_style || "STRUCTURAL SL";
+    const slAtr = tp.sl_atr_mult ? ` • ${tp.sl_atr_mult}x ATR` : "";
+    slBadge.textContent = `${slStyle}${slAtr}`;
+    slBadge.className = `sl-style-badge mono ${slStyle.includes("TIGHT") ? "tight" : slStyle.includes("SCALP") ? "scalp" : ""}`;
+    $("tp-sl-dist").textContent = `-${tp.sl.pips} ${unit} (-${tp.sl.pct}%)`;
+    $("tp-res-rr").textContent = `Ruang ke BSL/Res terdekat: ${tp.risk_to_resistance_rr}R • ATR(14): $${fmtPrice(tp.atr)}`;
+
+    $("tp-1-rr").textContent = tp.tp1.rr;
+    $("tp-2-rr").textContent = tp.tp2.rr;
+    $("tp-3-rr").textContent = tp.tp3.rr;
+    $("tp-1-price").textContent = "$" + fmtPrice(tp.tp1.price);
+    $("tp-1-dist").textContent = `+${tp.tp1.pips} ${unit} (+${tp.tp1.pct}%)`;
+    $("tp-2-price").textContent = "$" + fmtPrice(tp.tp2.price);
+    $("tp-2-dist").textContent = `+${tp.tp2.pips} ${unit} (+${tp.tp2.pct}%)`;
+    $("tp-3-price").textContent = "$" + fmtPrice(tp.tp3.price);
+    $("tp-3-dist").textContent = `+${tp.tp3.pips} ${unit} (+${tp.tp3.pct}%)`;
+    $("tp-be").textContent = `$${fmtPrice(tp.be_trigger.price)} (+${tp.be_trigger.pips} ${unit})`;
+
+    // 7-Pillar / 8-Gate Checklist
+    const isV2 = Boolean(sig.fibox_v2);
+    const passCount = sig.checklist.filter((c) => c.status === "pass").length;
+    $("checklist-panel-title").textContent = isV2
+      ? "Checklist 8 Gerbang Wajib (FiboX$SMC V2)"
+      : "Checklist Konfluensi Buy (7 Pilar)";
+    $("checklist-pass-count").textContent = isV2
+      ? `${passCount}/${sig.checklist.length} LULUS`
+      : `${passCount}/${sig.checklist.length} PASS`;
+    $("checklist-container").innerHTML = sig.checklist
+      .map((item) => {
+        const w = Math.round((item.score / item.max) * 100);
+        const rightLbl = isV2
+          ? `<span style="color:${item.status === "pass" ? "#34d399" : "#fb7185"}; font-weight:700;">${item.status === "pass" ? "LULUS" : "GAGAL"}</span>`
+          : `${item.score}/${item.max}`;
+        return `
+          <div class="check-item">
+            <div class="check-top">
+              <span class="check-left">
+                <span class="status-dot ${item.status}"></span>
+                <span>${item.title}</span>
+              </span>
+              <span class="mono" style="color:var(--text-secondary)">${rightLbl}</span>
+            </div>
+            <div class="check-detail">${item.detail}</div>
+            <div class="mini-bar-track">
+              <div class="mini-bar-fill ${item.status}" style="width:${w}%"></div>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    // MTF Alignment Table
+    $("mtf-tbody").innerHTML = asset.mtf
+      .map((m) => {
+        const activeRow = m.tf === state.tf ? 'style="background:rgba(56,189,248,0.08)"' : "";
+        const aboveTxt = m.above_ema50 === null ? "--" : m.above_ema50 ? "Above ↑" : "Below ↓";
+        const aboveCol = m.above_ema50 ? "#34d399" : "#fb7185";
+        return `
+          <tr ${activeRow}>
+            <td class="mono" style="font-weight:700;">${m.label}</td>
+            <td><span class="mtf-dot-pill ${m.bias}">${m.bias}</span></td>
+            <td style="color:var(--text-secondary); font-size:11.5px;">${m.ema_stack}</td>
+            <td class="mono">${m.rsi !== null ? m.rsi.toFixed(1) : "--"}</td>
+            <td class="mono" style="color:${aboveCol}; font-weight:600;">${aboveTxt}</td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    // Historical Table
+    renderHistory(asset);
+
+    // Risk & Lot Calculator
+    updateCalculator();
+  }
+
+  function renderHistory(asset) {
+    const h = asset.history;
+    const st = h.stats;
+    const wr = st.win_rate_tp1 !== null ? `${st.win_rate_tp1.toFixed(1)}%` : "N/A";
+    let extraChips = "";
+    if (st.model_split) {
+      const cSp = st.model_split.CONTINUATION;
+      const rSp = st.model_split.REVERSAL;
+      const cWr = cSp.win_rate !== null ? `${cSp.win_rate}%` : "N/A";
+      const rWr = rSp.win_rate !== null ? `${rSp.win_rate}%` : "N/A";
+      const fbr = st.false_breakout_rate !== null ? `${st.false_breakout_rate}%` : "N/A";
+      extraChips = `
+        <span class="stat-chip">Cont: <strong>${cSp.wins}W/${cSp.losses}L (${cWr})</strong></span>
+        <span class="stat-chip">Rev: <strong>${rSp.wins}W/${rSp.losses}L (${rWr})</strong></span>
+        <span class="stat-chip">H1 False BO: <strong>${fbr}</strong></span>
+      `;
+    }
+    $("hist-stats").innerHTML = `
+      <span class="stat-chip">Strategi: <strong>${modeDisplayLabel(state.mode)}</strong></span>
+      <span class="stat-chip">Window: <strong>${st.window_bars} bar</strong></span>
+      ${extraChips}
+    `;
+
+    // 6-Card Performance KPI Grid
+    const kpiWr = $("kpi-wr");
+    kpiWr.textContent = wr;
+    kpiWr.style.color = wrColor(st.win_rate_tp1);
+    $("kpi-wr-sub").textContent = `${st.hit_tp1} Win / ${st.stopped} Loss`;
+
+    $("kpi-total").textContent = String(st.total_trades);
+    $("kpi-total-sub").textContent = `${st.closed_trades} closed • ${st.open} open`;
+
+    const kpiNet = $("kpi-netr");
+    const ns = st.net_r > 0 ? "+" : "";
+    kpiNet.textContent = `${ns}${st.net_r.toFixed(2)}R`;
+    kpiNet.style.color = st.net_r > 0 ? "#34d399" : st.net_r < 0 ? "#fb7185" : "#94a3b8";
+
+    const kpiPf = $("kpi-pf");
+    kpiPf.textContent = fmtPf(st.profit_factor);
+    kpiPf.style.color =
+      st.profit_factor === null ? "#94a3b8" : st.profit_factor >= 1.5 ? "#34d399" : st.profit_factor >= 1.0 ? "#fcd34d" : "#fb7185";
+
+    $("kpi-avgr").textContent = st.avg_max_r !== null ? `${st.avg_max_r.toFixed(2)}R` : "--";
+    $("kpi-bestr").textContent = st.best_r !== null ? `+${st.best_r.toFixed(2)}R` : "--";
+    $("kpi-tp-breakdown").textContent = `TP2: ${st.hit_tp2} • TP3: ${st.hit_tp3}`;
+
+    const tbody = $("hist-tbody");
+    if (!h.signals.length) {
+      tbody.innerHTML = `<tr><td colspan="8" class="empty-state">Belum ada signal Buy Entry pada ${st.window_bars} candle terakhir untuk mode <strong>${modeDisplayLabel(state.mode)}</strong> (${asset.tf_label}). Coba timeframe lain atau mode lain.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = h.signals
+      .map((s) => {
+        const ocClass = s.outcome === "SL" ? "loss" : s.outcome === "OPEN" ? "open" : "win";
+        const badgeClass = s.verdict_code === "strong_buy" ? "strong_buy" : "buy";
+        return `
+          <tr data-time="${s.time}" title="Klik untuk fokus ke candle ini di chart">
+            <td class="mono">${fmtWib(s.time)}</td>
+            <td><span class="verdict-badge ${badgeClass}" style="padding:2px 8px; font-size:10.5px;">${s.verdict}</span></td>
+            <td class="mono" style="font-weight:700;">${s.score}</td>
+            <td class="mono">${fmtPrice(s.entry)}</td>
+            <td class="mono" style="color:#fb7185">${fmtPrice(s.sl)}</td>
+            <td class="mono" style="color:#34d399">${fmtPrice(s.tp1)} / ${fmtPrice(s.tp2)}</td>
+            <td style="color:var(--text-secondary)">${s.pattern}</td>
+            <td><span class="outcome-pill ${ocClass} mono">${s.outcome} (${s.max_r}R)</span></td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    // Click row -> scroll chart to that timestamp
+    tbody.querySelectorAll("tr[data-time]").forEach((row) => {
+      row.addEventListener("click", () => {
+        const ts = Number(row.dataset.time);
+        if (priceChart && ts) {
+          const tfSec = state.tf === "1m" ? 60 : state.tf === "5m" ? 300 : state.tf === "15m" ? 900 : state.tf === "30m" ? 1800 : state.tf === "1h" ? 3600 : 14400;
+          const span = tfSec * 35;
+          priceChart.timeScale().setVisibleRange({ from: ts - span / 2, to: ts + span / 2 });
+        }
+      });
+    });
+  }
+
+  // ---------- Lot Size & Risk Calculator ----------
+  function updateCalculator() {
+    if (!state.data) return;
+    const asset = state.data.assets[state.activeSymbol];
+    const tp = asset.signal.trade_plan;
+    const balance = Math.max(0, parseFloat($("calc-balance").value) || 0);
+    const riskPct = Math.max(0.05, parseFloat($("calc-risk-pct").value) || 1.0);
+    localStorage.setItem("sig_balance", String(balance));
+    localStorage.setItem("sig_risk_pct", String(riskPct));
+
+    const riskUsd = balance * (riskPct / 100);
+    const entry = state.entryMode === "limit" ? tp.limit_entry_mid : tp.entry_market;
+    const sl = tp.sl.price;
+    const riskDistUsd = Math.max(entry - sl, tp.atr * 0.5);
+
+    const units = riskDistUsd > 0 ? riskUsd / riskDistUsd : 0; // oz for XAU, BTC qty for BTC
+
+    if (state.activeSymbol === "XAUUSD") {
+      // Standard Forex Gold Lot: 1.00 lot = 100 oz ($1 move = $100/lot)
+      const lots = units / 100.0;
+      const lotsDisplay = lots < 0.01 ? lots.toFixed(3) : lots.toFixed(2);
+      $("calc-size-label").textContent = "REKOMENDASI LOT XAUUSD";
+      $("calc-size-val").textContent = `${lotsDisplay} Lot`;
+      $("calc-size-sub").textContent = `≈ ${units.toFixed(2)} troy oz (1 lot = 100 oz)`;
+      const slPips = (riskDistUsd / 0.1).toFixed(1);
+      $("calc-sl-pips").textContent = `Jarak SL: ${slPips} pips ($${fmtPrice(riskDistUsd)})`;
+    } else {
+      const notional = units * entry;
+      $("calc-size-label").textContent = "REKOMENDASI POSISI BTC";
+      $("calc-size-val").textContent = `${units.toFixed(4)} BTC`;
+      $("calc-size-sub").textContent = `Nilai Posisi ≈ $${fmtPrice(notional)} (${(notional / Math.max(balance, 1)).toFixed(1)}x lev)`;
+      $("calc-sl-pips").textContent = `Jarak SL: $${fmtPrice(riskDistUsd)} (${((riskDistUsd / entry) * 100).toFixed(2)}%)`;
+    }
+
+    $("calc-risk-usd").textContent = `-$${fmtPrice(riskUsd)}`;
+    const tp1Usd = Math.max(0, (tp.tp1.price - entry) * units);
+    const tp2Usd = Math.max(0, (tp.tp2.price - entry) * units);
+    const tp3Usd = Math.max(0, (tp.tp3.price - entry) * units);
+
+    $("calc-tp1-usd").textContent = `+$${fmtPrice(tp1Usd)}`;
+    $("calc-tp2-usd").textContent = `+$${fmtPrice(tp2Usd)}`;
+    $("calc-tp3-usd").textContent = `+$${fmtPrice(tp3Usd)}`;
+  }
+
+  // ---------- Session Pill & Clock ----------
+  function renderSessions(sessions) {
+    if (!sessions) return;
+    const pill = $("session-pill");
+    const activeTxt = sessions.active_sessions.length ? sessions.active_sessions.join(" + ") : "Off-Peak";
+    pill.textContent = sessions.is_overlap ? `🔥 London–NY Overlap` : `Sesi: ${activeTxt}`;
+    pill.title = sessions.note;
+    pill.className = `session-pill ${sessions.quality}`;
+  }
+
+  function tickWibClock() {
+    const now = new Date();
+    const s = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Jakarta",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    }).format(now);
+    $("wib-clock").textContent = `${s} WIB`;
+  }
+
+  // ---------- Alert Notification Check ----------
+  function checkSignalAlerts(data) {
+    ["BTCUSD", "XAUUSD"].forEach((sym) => {
+      const a = data.assets[sym];
+      const code = a.signal.verdict_code;
+      if (code === "buy" || code === "strong_buy") {
+        const key = `${sym}:${state.tf}:${state.mode}:${code}:${a.signal.trade_plan.entry_market.toFixed(0)}`;
+        if (state.lastAlertKey[sym] !== key) {
+          state.lastAlertKey[sym] = key;
+          playBuyChime(code === "strong_buy");
+          showToast(`🚀 ${a.symbol.short} ${a.signal.verdict} (${a.signal.score}/100) @ $${fmtPrice(a.ticker.last)}`);
+        }
+      }
+    });
+  }
+
+  // ---------- Main Data Fetch ----------
+  async function fetchDashboard(fitChart = false) {
+    if (state.isFetching) return;
+    state.isFetching = true;
+    const refreshBtn = $("btn-refresh");
+    refreshBtn.textContent = "Loading...";
+
+    try {
+      const url = `/api/dashboard?symbol=${encodeURIComponent(state.activeSymbol)}&tf=${encodeURIComponent(state.tf)}&mode=${encodeURIComponent(state.mode)}`;
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      if (data.error) throw new Error(data.error);
+
+      state.data = data;
+      renderSessions(data.sessions);
+      renderHeroCard("btc", data.assets.BTCUSD);
+      renderHeroCard("xau", data.assets.XAUUSD);
+
+      // Update active card highlight
+      $("card-BTCUSD").classList.toggle("selected", state.activeSymbol === "BTCUSD");
+      $("card-XAUUSD").classList.toggle("selected", state.activeSymbol === "XAUUSD");
+
+      const activeAsset = data.assets[state.activeSymbol];
+      renderChart(activeAsset);
+      renderDetails(activeAsset);
+
+      if (fitChart && priceChart) {
+        priceChart.timeScale().fitContent();
+      }
+      checkSignalAlerts(data);
+    } catch (err) {
+      console.error("Dashboard fetch error:", err);
+      showToast(`Gagal memuat data live: ${err.message}`);
+    } finally {
+      state.isFetching = false;
+      refreshBtn.textContent = "Refresh";
+      state.countdown = state.refreshIntervalSec;
+    }
+  }
+
+  // ---------- Copy Setup to Clipboard ----------
+  function copySetupText() {
+    if (!state.data) return;
+    const a = state.data.assets[state.activeSymbol];
+    const sig = a.signal;
+    const tp = sig.trade_plan;
+    const st = a.history.stats;
+    const unit = a.symbol.pip_unit;
+    const wr = st.win_rate_tp1 !== null ? `${st.win_rate_tp1.toFixed(1)}%` : "N/A";
+    const text = [
+      `📊 BUY ENTRY PLAN — ${a.symbol.short} (${a.tf_label} | ${modeDisplayLabel(state.mode)})`,
+      `Status: ${sig.verdict} (Score ${sig.score}/100)`,
+      `Backtest (${st.window_bars} bar): WR ${wr} | Total ${st.total_trades} Trade (${st.hit_tp1}W/${st.stopped}L) | Net ${st.net_r >= 0 ? "+" : ""}${st.net_r.toFixed(2)}R`,
+      `Market Price: $${fmtPrice(tp.entry_market)}`,
+      `Buy Limit / POI Zone: $${fmtPrice(tp.limit_zone_low)} – $${fmtPrice(tp.limit_zone_high)}`,
+      `Stop Loss (${tp.sl_style || "SL"} ${tp.sl_atr_mult || ""}x ATR): $${fmtPrice(tp.sl.price)} (-${tp.sl.pips} ${unit})`,
+      `TP1 (${tp.tp1.rr}): $${fmtPrice(tp.tp1.price)}`,
+      `TP2 (${tp.tp2.rr}): $${fmtPrice(tp.tp2.price)}`,
+      `TP3 (${tp.tp3.rr}): $${fmtPrice(tp.tp3.price)}`,
+      `Breakeven (1:1R): $${fmtPrice(tp.be_trigger.price)}`,
+      `Note: ${sig.verdict_hint}`,
+    ].join("\n");
+
+    navigator.clipboard
+      .writeText(text)
+      .then(() => showToast(`Setup ${a.symbol.short} disalin ke clipboard!`))
+      .catch(() => showToast("Gagal menyalin ke clipboard"));
+  }
+
+  // ---------- Wire Events ----------
+  function bindEvents() {
+    // Restore saved inputs
+    const savedBal = localStorage.getItem("sig_balance");
+    const savedRisk = localStorage.getItem("sig_risk_pct");
+    if (savedBal) $("calc-balance").value = savedBal;
+    if (savedRisk) $("calc-risk-pct").value = savedRisk;
+
+    // Sync initial toggle button active states
+    document.querySelectorAll("#tf-group button").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tf === state.tf);
+      b.addEventListener("click", () => {
+        state.tf = b.dataset.tf;
+        localStorage.setItem("sig_tf", state.tf);
+        document.querySelectorAll("#tf-group button").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        fetchDashboard(true);
+      });
+    });
+
+    document.querySelectorAll("#mode-group button").forEach((b) => {
+      b.classList.toggle("active", b.dataset.mode === state.mode);
+      b.addEventListener("click", () => {
+        state.mode = b.dataset.mode;
+        localStorage.setItem("sig_mode_v2", state.mode);
+        document.querySelectorAll("#mode-group button").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        fetchDashboard(false);
+      });
+    });
+
+    // Asset card clicks
+    ["BTCUSD", "XAUUSD"].forEach((sym) => {
+      $(`card-${sym}`).addEventListener("click", () => {
+        if (state.activeSymbol === sym) return;
+        state.activeSymbol = sym;
+        localStorage.setItem("sig_symbol", sym);
+        fetchDashboard(true);
+      });
+    });
+
+    // Chart overlay toggles
+    document.querySelectorAll("#chart-toggles .toggle-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const layer = btn.dataset.layer;
+        state.layers[layer] = !state.layers[layer];
+        btn.classList.toggle("on", state.layers[layer]);
+        if (state.data) renderChart(state.data.assets[state.activeSymbol]);
+      });
+    });
+
+    // Sound toggle
+    const updateSoundUi = () => {
+      $("btn-sound").classList.toggle("active", state.soundEnabled);
+      $("sound-icon").textContent = state.soundEnabled ? "🔔" : "🔕";
+    };
+    updateSoundUi();
+    $("btn-sound").addEventListener("click", () => {
+      state.soundEnabled = !state.soundEnabled;
+      localStorage.setItem("sig_sound", state.soundEnabled ? "1" : "0");
+      updateSoundUi();
+      if (state.soundEnabled) {
+        playBuyChime(false);
+        showToast("Alarm suara BUY ENTRY aktif 🔔");
+      } else {
+        showToast("Alarm suara dimatikan");
+      }
+    });
+
+    // Auto refresh toggle
+    $("btn-auto").addEventListener("click", () => {
+      state.autoRefresh = !state.autoRefresh;
+      $("btn-auto").classList.toggle("active", state.autoRefresh);
+      $("auto-label").textContent = state.autoRefresh ? `${state.countdown}s` : "PAUSED";
+    });
+
+    $("btn-refresh").addEventListener("click", () => fetchDashboard(false));
+    $("btn-copy-setup").addEventListener("click", copySetupText);
+
+    // Calculator events
+    $("calc-balance").addEventListener("input", updateCalculator);
+    $("calc-risk-pct").addEventListener("input", () => {
+      document.querySelectorAll("#risk-presets .preset-btn").forEach((x) => {
+        x.classList.toggle("active", parseFloat(x.dataset.risk) === parseFloat($("calc-risk-pct").value));
+      });
+      updateCalculator();
+    });
+    document.querySelectorAll("#risk-presets .preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        $("calc-risk-pct").value = btn.dataset.risk;
+        document.querySelectorAll("#risk-presets .preset-btn").forEach((x) => x.classList.remove("active"));
+        btn.classList.add("active");
+        updateCalculator();
+      });
+    });
+    document.querySelectorAll("#entry-mode-group button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.entryMode = btn.dataset.entry;
+        document.querySelectorAll("#entry-mode-group button").forEach((x) => x.classList.remove("active"));
+        btn.classList.add("active");
+        updateCalculator();
+      });
+    });
+  }
+
+  // ---------- Boot ----------
+  window.addEventListener("DOMContentLoaded", () => {
+    initCharts();
+    bindEvents();
+    tickWibClock();
+    setInterval(tickWibClock, 1000);
+
+    fetchDashboard(true);
+
+    setInterval(() => {
+      if (!state.autoRefresh) return;
+      state.countdown -= 1;
+      if (state.countdown <= 0) {
+        state.countdown = state.refreshIntervalSec;
+        fetchDashboard(false);
+      }
+      $("auto-label").textContent = `${state.countdown}s`;
+    }, 1000);
+  });
+})();
