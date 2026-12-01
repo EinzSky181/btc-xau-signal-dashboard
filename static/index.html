@@ -418,6 +418,113 @@
               <div class="perf-kpi-sub">Total TP / Total SL</div>
             </div>
           </div>
+
+          <!-- Interactive Capital & Equity Curve Simulator -->
+          <div class="equity-sim-section" id="equity-sim-section">
+            <div class="equity-sim-head">
+              <div class="equity-sim-title-wrap">
+                <span class="equity-sim-title">📈 Simulasi Modal &amp; Kurva Equity</span>
+                <span class="tag-chip mono" id="sim-mode-badge">COMPOUND 1.0%</span>
+              </div>
+              <div class="segmented" id="sim-mode-group" aria-label="Mode Sizing Simulasi">
+                <button data-simmode="compound" class="sim-mode-btn active" title="Risiko X% dari saldo terkini (compounding)">% Compound</button>
+                <button data-simmode="fixed_risk" class="sim-mode-btn" title="Risiko X% tetap dari modal awal (non-compounding)">% Flat Risk</button>
+                <button data-simmode="fixed_lot" class="sim-mode-btn" title="Ukuran lot konstan di setiap trade">Fixed Lot</button>
+              </div>
+            </div>
+
+            <div class="equity-controls-row">
+              <div class="sim-control-group">
+                <label for="sim-capital">Modal Awal (USD)</label>
+                <div class="sim-input-row">
+                  <input id="sim-capital" type="number" min="10" step="100" value="1000" />
+                  <div class="sim-presets" id="sim-cap-presets">
+                    <button type="button" class="sim-pill" data-cap="100">$100</button>
+                    <button type="button" class="sim-pill" data-cap="500">$500</button>
+                    <button type="button" class="sim-pill active" data-cap="1000">$1K</button>
+                    <button type="button" class="sim-pill" data-cap="5000">$5K</button>
+                    <button type="button" class="sim-pill" data-cap="10000">$10K</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sim-control-group" id="sim-risk-group">
+                <label for="sim-risk-pct" id="sim-param-label">Risiko per Trade (%)</label>
+                <div class="sim-input-row">
+                  <input id="sim-risk-pct" type="number" min="0.1" max="25" step="0.25" value="1.0" />
+                  <div class="sim-presets" id="sim-risk-presets">
+                    <button type="button" class="sim-pill" data-simrisk="0.5">0.5%</button>
+                    <button type="button" class="sim-pill active" data-simrisk="1">1%</button>
+                    <button type="button" class="sim-pill" data-simrisk="2">2%</button>
+                    <button type="button" class="sim-pill" data-simrisk="5">5%</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="sim-control-group" id="sim-lot-group" style="display:none;">
+                <label for="sim-fixed-lot" id="sim-lot-label">Lot Tetap per Trade</label>
+                <div class="sim-input-row">
+                  <input id="sim-fixed-lot" type="number" min="0.001" max="100" step="0.01" value="0.05" />
+                  <div class="sim-presets" id="sim-lot-presets">
+                    <button type="button" class="sim-pill" data-simlot="0.01">0.01</button>
+                    <button type="button" class="sim-pill active" data-simlot="0.05">0.05</button>
+                    <button type="button" class="sim-pill" data-simlot="0.10">0.10</button>
+                    <button type="button" class="sim-pill" data-simlot="0.25">0.25</button>
+                  </div>
+                </div>
+              </div>
+
+              <label class="sim-open-toggle" title="Tampilkan posisi OPEN (floating PnL) di ujung kurva equity">
+                <input id="sim-include-open" type="checkbox" checked />
+                <span>Hitung OPEN</span>
+              </label>
+            </div>
+
+            <div class="equity-kpi-grid mono">
+              <div class="equity-kpi-card highlight">
+                <div class="equity-kpi-lbl">Equity Akhir</div>
+                <div class="equity-kpi-val" id="sim-end-equity">$1,000.00</div>
+                <div class="equity-kpi-sub" id="sim-start-sub">Modal Awal: $1,000.00</div>
+              </div>
+              <div class="equity-kpi-card">
+                <div class="equity-kpi-lbl">Net Profit &amp; ROI</div>
+                <div class="equity-kpi-val" id="sim-net-pnl">+$0.00 (0.00%)</div>
+                <div class="equity-kpi-sub" id="sim-roi-sub">0 trade disimulasikan</div>
+              </div>
+              <div class="equity-kpi-card">
+                <div class="equity-kpi-lbl">Max Drawdown</div>
+                <div class="equity-kpi-val" id="sim-max-dd" style="color:#fb7185">-0.00%</div>
+                <div class="equity-kpi-sub" id="sim-max-dd-usd">-$0.00 dari puncak</div>
+              </div>
+              <div class="equity-kpi-card">
+                <div class="equity-kpi-lbl">Peak / Lowest Equity</div>
+                <div class="equity-kpi-val" id="sim-peak-low">$1,000 / $1,000</div>
+                <div class="equity-kpi-sub" id="sim-recovery-sub">Recovery Factor: --</div>
+              </div>
+              <div class="equity-kpi-card">
+                <div class="equity-kpi-lbl">Expectancy / Trade</div>
+                <div class="equity-kpi-val" id="sim-expectancy">$0.00</div>
+                <div class="equity-kpi-sub" id="sim-avg-wl">Avg W: -- • Avg L: --</div>
+              </div>
+              <div class="equity-kpi-card">
+                <div class="equity-kpi-lbl">Streak &amp; Avg Lot</div>
+                <div class="equity-kpi-val" id="sim-streak">0W / 0L</div>
+                <div class="equity-kpi-sub" id="sim-avg-lot">Avg Size: --</div>
+              </div>
+            </div>
+
+            <div class="equity-chart-wrap">
+              <div class="equity-hover-bar mono" id="sim-hover-bar">
+                <span id="sim-hover-title">Arahkan kursor ke kurva untuk detail per trade</span>
+                <span id="sim-hover-metrics"></span>
+              </div>
+              <div id="equity-chart"></div>
+              <div class="equity-empty-overlay" id="equity-empty-overlay" style="display:none;">
+                Belum ada trade tereksekusi pada window ini — ganti timeframe atau strategi untuk melihat kurva equity.
+              </div>
+            </div>
+          </div>
+
           <div class="table-scroll">
             <table class="hist-table">
               <thead>
@@ -430,10 +537,11 @@
                   <th>TP (1:2)</th>
                   <th>Trigger</th>
                   <th id="hist-outcome-th">Hasil (Pips)</th>
+                  <th>Simulasi PnL / Equity</th>
                 </tr>
               </thead>
               <tbody id="hist-tbody">
-                <tr><td colspan="8" class="empty-state">Memuat riwayat signal...</td></tr>
+                <tr><td colspan="9" class="empty-state">Memuat riwayat signal...</td></tr>
               </tbody>
             </table>
           </div>

@@ -10,6 +10,10 @@
     direction: localStorage.getItem("sig_dir") || "both",
     chartEngine: localStorage.getItem("sig_chart_engine") || "tradingview",
     entryMode: "limit",
+    simMode: localStorage.getItem("sig_sim_mode") || "compound",
+    simFixedLotXau: parseFloat(localStorage.getItem("sig_sim_lot_xau") || "0.05") || 0.05,
+    simFixedLotBtc: parseFloat(localStorage.getItem("sig_sim_lot_btc") || "0.05") || 0.05,
+    simIncludeOpen: localStorage.getItem("sig_sim_open") !== "0",
     soundEnabled: localStorage.getItem("sig_sound") === "1",
     autoRefresh: true,
     refreshIntervalSec: 10,
@@ -40,6 +44,11 @@
   let ema200Series = null;
   let vwapSeries = null;
   let activePriceLines = [];
+  let equityChart = null;
+  let equitySeries = null;
+  let equityBaselineLine = null;
+  let equityPointMeta = new Map();
+  let lastEquitySummaryHtml = { left: "Arahkan kursor ke kurva untuk detail per trade", right: "" };
 
   // Native Lightweight Charts v4 Series Primitive for Shaded Limit Zone & FVG Boxes
   class ZoneBoxPrimitive {
@@ -508,6 +517,86 @@
       });
     });
     ro.observe(priceEl);
+
+    // Equity Curve Simulator Chart (BaselineSeries: Emerald above start capital, Rose below)
+    const equityEl = $("equity-chart");
+    if (equityEl) {
+      equityChart = LightweightCharts.createChart(equityEl, {
+        layout: {
+          background: { type: "solid", color: "#080d17" },
+          textColor: "#94a3b8",
+          fontFamily: "JetBrains Mono, Consolas, monospace",
+          fontSize: 11,
+        },
+        grid: commonGrid,
+        crosshair: {
+          mode: LightweightCharts.CrosshairMode.Normal,
+          vertLine: { color: "rgba(148,163,184,0.35)", labelBackgroundColor: "#1e293b" },
+          horzLine: { color: "rgba(148,163,184,0.35)", labelBackgroundColor: "#1e293b" },
+        },
+        rightPriceScale: {
+          borderColor: "rgba(148, 163, 184, 0.14)",
+          scaleMargins: { top: 0.14, bottom: 0.14 },
+        },
+        timeScale: {
+          borderColor: "rgba(148, 163, 184, 0.14)",
+          timeVisible: true,
+          secondsVisible: false,
+          rightOffset: 2,
+        },
+        localization: {
+          timeFormatter: (t) => fmtWib(t) + " WIB",
+          priceFormatter: (p) => "$" + fmtPrice(p),
+        },
+      });
+
+      equitySeries = equityChart.addBaselineSeries({
+        baseValue: { type: "price", price: 1000 },
+        topLineColor: "#10b981",
+        topFillColor1: "rgba(16, 185, 129, 0.30)",
+        topFillColor2: "rgba(16, 185, 129, 0.02)",
+        bottomLineColor: "#f43f5e",
+        bottomFillColor1: "rgba(244, 63, 94, 0.03)",
+        bottomFillColor2: "rgba(244, 63, 94, 0.30)",
+        lineWidth: 2,
+        lastValueVisible: true,
+        priceLineVisible: true,
+      });
+
+      equityChart.subscribeCrosshairMove((param) => {
+        const titleEl = $("sim-hover-title");
+        const metEl = $("sim-hover-metrics");
+        if (!titleEl || !metEl) return;
+        if (!param || !param.time || !equityPointMeta.has(param.time)) {
+          titleEl.innerHTML = lastEquitySummaryHtml.left;
+          metEl.innerHTML = lastEquitySummaryHtml.right;
+          return;
+        }
+        const m = equityPointMeta.get(param.time);
+        if (m.isStart) {
+          titleEl.innerHTML = `<strong style="color:#e2e8f0">START • Modal Awal</strong>`;
+          metEl.innerHTML = `Equity: <strong style="color:#38bdf8">$${fmtPrice(m.equityAfter)}</strong> • DD: 0.00%`;
+        } else {
+          const pnlCol = m.pnlUsd > 0 ? "#34d399" : m.pnlUsd < 0 ? "#fb7185" : "#94a3b8";
+          const dirCol = m.dir === "SELL" ? "#fb7185" : "#34d399";
+          const sign = m.pnlUsd >= 0 ? "+" : "-";
+          const pctSign = m.pnlPct >= 0 ? "+" : "";
+          titleEl.innerHTML = `<strong style="color:#e2e8f0">Trade #${m.idx}</strong> (${fmtWib(m.time)} WIB) • <span style="color:${dirCol};font-weight:700">${m.dir}</span> • ${m.outcome} • ${m.sizeText}`;
+          metEl.innerHTML = `PnL: <strong style="color:${pnlCol}">${sign}$${fmtPrice(Math.abs(m.pnlUsd))} (${pctSign}${m.pnlPct.toFixed(2)}%)</strong> • Equity: <strong style="color:#e2e8f0">$${fmtPrice(m.equityAfter)}</strong> • DD: <strong style="color:#fb7185">-${m.ddPct.toFixed(2)}%</strong>`;
+        }
+      });
+
+      let rafEqResize = 0;
+      const roEq = new ResizeObserver(() => {
+        cancelAnimationFrame(rafEqResize);
+        rafEqResize = requestAnimationFrame(() => {
+          if (equityEl.clientWidth > 0) {
+            equityChart.applyOptions({ width: equityEl.clientWidth, height: 220 });
+          }
+        });
+      });
+      roEq.observe(equityEl);
+    }
   }
 
   function renderLatestOhlc() {
@@ -1101,6 +1190,398 @@
     updateCalculator();
   }
 
+  // ---------- Interactive Capital & Equity Curve Simulator ----------
+  function syncSimModeUi() {
+    const isLot = state.simMode === "fixed_lot";
+    const isXau = state.activeSymbol === "XAUUSD";
+    const riskGroup = $("sim-risk-group");
+    const lotGroup = $("sim-lot-group");
+    if (riskGroup) riskGroup.style.display = isLot ? "none" : "flex";
+    if (lotGroup) lotGroup.style.display = isLot ? "flex" : "none";
+
+    document.querySelectorAll("#sim-mode-group button").forEach((b) => {
+      b.classList.toggle("active", b.dataset.simmode === state.simMode);
+    });
+
+    const lotInput = $("sim-fixed-lot");
+    const lotLbl = $("sim-lot-label");
+    if (lotLbl) {
+      lotLbl.textContent = isXau ? "Lot Tetap XAUUSD (1 lot = 100 oz)" : "Ukuran Tetap BTC (satuan BTC)";
+    }
+    if (lotInput) {
+      const savedLot = isXau ? state.simFixedLotXau : state.simFixedLotBtc;
+      if (parseFloat(lotInput.value) !== savedLot) {
+        lotInput.value = String(savedLot);
+      }
+      document.querySelectorAll("#sim-lot-presets .sim-pill").forEach((p) => {
+        p.classList.toggle("active", Math.abs(parseFloat(p.dataset.simlot) - savedLot) < 1e-6);
+      });
+    }
+
+    const capVal = parseFloat($("sim-capital")?.value || "1000") || 1000;
+    document.querySelectorAll("#sim-cap-presets .sim-pill").forEach((p) => {
+      p.classList.toggle("active", Math.abs(parseFloat(p.dataset.cap) - capVal) < 1e-6);
+    });
+
+    const riskVal = parseFloat($("sim-risk-pct")?.value || "1") || 1;
+    document.querySelectorAll("#sim-risk-presets .sim-pill").forEach((p) => {
+      p.classList.toggle("active", Math.abs(parseFloat(p.dataset.simrisk) - riskVal) < 1e-6);
+    });
+
+    const badge = $("sim-mode-badge");
+    if (badge) {
+      if (state.simMode === "compound") {
+        badge.textContent = `COMPOUND ${riskVal.toFixed(riskVal % 1 === 0 ? 1 : 2)}%`;
+      } else if (state.simMode === "fixed_risk") {
+        badge.textContent = `FLAT RISK ${riskVal.toFixed(riskVal % 1 === 0 ? 1 : 2)}% ($${fmtPrice(capVal * (riskVal / 100))})`;
+      } else {
+        const curLot = isXau ? state.simFixedLotXau : state.simFixedLotBtc;
+        badge.textContent = `FIXED ${curLot} ${isXau ? "LOT" : "BTC"}`;
+      }
+    }
+  }
+
+  function runEquitySimulation(asset) {
+    const isXau = state.activeSymbol === "XAUUSD";
+    const pipSize = Number((asset.symbol && asset.symbol.pip_size) || (isXau ? 0.1 : 1.0));
+    const initialCapital = Math.max(1, parseFloat($("sim-capital")?.value || "1000") || 1000);
+    const riskPct = Math.max(0.05, Math.min(100, parseFloat($("sim-risk-pct")?.value || "1.0") || 1.0));
+    const fixedLot = Math.max(0.001, isXau ? state.simFixedLotXau : state.simFixedLotBtc);
+    const includeOpen = state.simIncludeOpen;
+
+    // History signals arrive newest-first; sort chronologically oldest -> newest
+    const chrono = [...(asset.history.signals || [])].reverse();
+    const tfSec =
+      state.tf === "1m"
+        ? 60
+        : state.tf === "5m"
+        ? 300
+        : state.tf === "15m"
+        ? 900
+        : state.tf === "30m"
+        ? 1800
+        : state.tf === "1h"
+        ? 3600
+        : 14400;
+
+    let equity = initialCapital;
+    let peak = initialCapital;
+    let minEquity = initialCapital;
+    let maxDdUsd = 0;
+    let maxDdPct = 0;
+    let wins = 0;
+    let losses = 0;
+    let winSumUsd = 0;
+    let lossSumUsd = 0;
+    let curWinStreak = 0;
+    let curLossStreak = 0;
+    let maxWinStreak = 0;
+    let maxLossStreak = 0;
+    let sizeSum = 0;
+    let simCount = 0;
+    let closedCount = 0;
+    let openIncluded = 0;
+    let blown = false;
+
+    const points = [];
+    const markers = [];
+    const metaByTime = new Map();
+    const bySignalKey = new Map();
+
+    const firstTime = chrono.length ? Number(chrono[0].time) - tfSec : Math.floor(Date.now() / 1000) - tfSec;
+    points.push({ time: firstTime, value: Number(initialCapital.toFixed(2)) });
+    metaByTime.set(firstTime, {
+      isStart: true,
+      equityAfter: initialCapital,
+      ddPct: 0,
+      time: firstTime,
+    });
+
+    let lastPointTime = firstTime;
+
+    chrono.forEach((s) => {
+      const sigKey = `${s.time}:${s.index ?? ""}`;
+      const isOpen = s.outcome === "OPEN";
+      if (isOpen && !includeOpen) {
+        bySignalKey.set(sigKey, { excluded: true, pnlUsd: 0, pnlPct: 0, equityAfter: equity, sizeText: "--" });
+        return;
+      }
+
+      const eqBefore = equity;
+      const slDistUsd = Math.max(Math.abs(Number(s.entry) - Number(s.sl)), 1e-6);
+      let units = 0; // troy oz for XAUUSD, BTC qty for BTCUSD
+      let pnlUsd = 0;
+
+      if (eqBefore <= 0.01) {
+        blown = true;
+        units = 0;
+        pnlUsd = 0;
+      } else if (state.simMode === "fixed_lot") {
+        units = isXau ? fixedLot * 100.0 : fixedLot;
+        const pVal = isOpen ? Number(s.floating_pips ?? 0) : Number(s.realized_pips ?? 0);
+        pnlUsd = pVal * pipSize * units;
+      } else {
+        const riskUsd =
+          state.simMode === "compound"
+            ? eqBefore * (riskPct / 100)
+            : Math.min(eqBefore, initialCapital * (riskPct / 100));
+        units = riskUsd / slDistUsd;
+        if (isOpen) {
+          pnlUsd = Number(s.floating_pips ?? 0) * pipSize * units;
+        } else {
+          const rMult =
+            s.realized_r !== undefined && s.realized_r !== null
+              ? Number(s.realized_r)
+              : s.outcome === "SL"
+              ? -1.0
+              : 2.0;
+          pnlUsd = riskUsd * rMult;
+        }
+      }
+
+      let eqAfter = eqBefore + pnlUsd;
+      if (eqAfter < 0) {
+        eqAfter = 0;
+        pnlUsd = -eqBefore;
+        blown = true;
+      }
+
+      const pnlPct = eqBefore > 0 ? (pnlUsd / eqBefore) * 100 : 0;
+      equity = eqAfter;
+      peak = Math.max(peak, equity);
+      minEquity = Math.min(minEquity, equity);
+      const ddUsd = Math.max(0, peak - equity);
+      const ddPct = peak > 0 ? (ddUsd / peak) * 100 : 0;
+      if (ddUsd > maxDdUsd) maxDdUsd = ddUsd;
+      if (ddPct > maxDdPct) maxDdPct = ddPct;
+
+      const sizeNum = isXau ? units / 100.0 : units;
+      const sizeText = isXau
+        ? `${sizeNum < 0.01 ? sizeNum.toFixed(3) : sizeNum.toFixed(2)} Lot`
+        : `${sizeNum.toFixed(4)} BTC`;
+      sizeSum += sizeNum;
+      simCount += 1;
+
+      if (isOpen) {
+        openIncluded += 1;
+      } else {
+        closedCount += 1;
+        if (pnlUsd > 0) {
+          wins += 1;
+          winSumUsd += pnlUsd;
+          curWinStreak += 1;
+          curLossStreak = 0;
+          maxWinStreak = Math.max(maxWinStreak, curWinStreak);
+        } else if (pnlUsd < 0) {
+          losses += 1;
+          lossSumUsd += Math.abs(pnlUsd);
+          curLossStreak += 1;
+          curWinStreak = 0;
+          maxLossStreak = Math.max(maxLossStreak, curLossStreak);
+        }
+      }
+
+      let ptTime = Number(s.time);
+      if (ptTime <= lastPointTime) ptTime = lastPointTime + 1;
+      lastPointTime = ptTime;
+
+      points.push({ time: ptTime, value: Number(equity.toFixed(2)) });
+      markers.push({
+        time: ptTime,
+        position: pnlUsd >= 0 ? "aboveBar" : "belowBar",
+        color: isOpen ? "#38bdf8" : pnlUsd >= 0 ? "#10b981" : "#f43f5e",
+        shape: "circle",
+        text: isOpen ? "OPEN" : s.outcome === "TP" ? "TP" : "SL",
+      });
+
+      const meta = {
+        isStart: false,
+        idx: simCount,
+        dir: s.direction || "BUY",
+        outcome: s.outcome,
+        sizeText,
+        pnlUsd,
+        pnlPct,
+        equityAfter: equity,
+        ddPct,
+        time: Number(s.time),
+      };
+      metaByTime.set(ptTime, meta);
+      bySignalKey.set(sigKey, {
+        excluded: false,
+        pnlUsd,
+        pnlPct,
+        equityAfter: equity,
+        sizeText,
+      });
+    });
+
+    const netPnl = equity - initialCapital;
+    const roiPct = initialCapital > 0 ? (netPnl / initialCapital) * 100 : 0;
+    const recoveryFactor = maxDdUsd > 0 ? netPnl / maxDdUsd : netPnl > 0 ? 999 : 0;
+    const expectancyUsd = closedCount > 0 ? (winSumUsd - lossSumUsd) / closedCount : 0;
+    const avgWinUsd = wins > 0 ? winSumUsd / wins : null;
+    const avgLossUsd = losses > 0 ? lossSumUsd / losses : null;
+    const avgSize = simCount > 0 ? sizeSum / simCount : null;
+    const avgSizeText =
+      avgSize === null
+        ? "--"
+        : isXau
+        ? `${avgSize < 0.01 ? avgSize.toFixed(3) : avgSize.toFixed(2)} Lot`
+        : `${avgSize.toFixed(4)} BTC`;
+
+    return {
+      points,
+      markers,
+      metaByTime,
+      bySignalKey,
+      summary: {
+        initialCapital,
+        endEquity: equity,
+        netPnl,
+        roiPct,
+        maxDdUsd,
+        maxDdPct,
+        peakEquity: peak,
+        minEquity,
+        recoveryFactor,
+        expectancyUsd,
+        avgWinUsd,
+        avgLossUsd,
+        maxWinStreak,
+        maxLossStreak,
+        avgSizeText,
+        simCount,
+        closedCount,
+        openIncluded,
+        wins,
+        losses,
+        blown,
+      },
+    };
+  }
+
+  function renderEquitySimulation(asset) {
+    syncSimModeUi();
+    const sim = runEquitySimulation(asset);
+    const sm = sim.summary;
+    const isUp = sm.netPnl >= 0;
+
+    // 6-Card Equity KPI Strip
+    const endEl = $("sim-end-equity");
+    if (endEl) {
+      endEl.textContent = `$${fmtPrice(sm.endEquity)}`;
+      endEl.style.color = sm.netPnl > 0 ? "#34d399" : sm.netPnl < 0 ? "#fb7185" : "#e2e8f0";
+      const hiCard = endEl.closest(".equity-kpi-card");
+      if (hiCard) hiCard.classList.toggle("down", sm.netPnl < 0);
+    }
+    if ($("sim-start-sub")) {
+      $("sim-start-sub").textContent = sm.blown
+        ? `⚠️ Margin habis (Modal $${fmtPrice(sm.initialCapital)})`
+        : `Modal Awal: $${fmtPrice(sm.initialCapital)}`;
+    }
+
+    const netEl = $("sim-net-pnl");
+    if (netEl) {
+      const sign = sm.netPnl >= 0 ? "+" : "-";
+      const pctSign = sm.roiPct >= 0 ? "+" : "";
+      netEl.textContent = `${sign}$${fmtPrice(Math.abs(sm.netPnl))} (${pctSign}${sm.roiPct.toFixed(2)}%)`;
+      netEl.style.color = sm.netPnl > 0 ? "#34d399" : sm.netPnl < 0 ? "#fb7185" : "#94a3b8";
+    }
+    if ($("sim-roi-sub")) {
+      const openTxt = sm.openIncluded ? ` + ${sm.openIncluded} open` : "";
+      $("sim-roi-sub").textContent = `${sm.closedCount} closed${openTxt} disimulasikan`;
+    }
+
+    if ($("sim-max-dd")) {
+      $("sim-max-dd").textContent = `-${sm.maxDdPct.toFixed(2)}%`;
+      $("sim-max-dd").style.color = sm.maxDdPct > 15 ? "#f43f5e" : sm.maxDdPct > 5 ? "#fb923c" : "#fb7185";
+    }
+    if ($("sim-max-dd-usd")) {
+      $("sim-max-dd-usd").textContent = `-$${fmtPrice(sm.maxDdUsd)} dari puncak`;
+    }
+
+    if ($("sim-peak-low")) {
+      $("sim-peak-low").textContent = `$${fmtPrice(sm.peakEquity, 0)} / $${fmtPrice(sm.minEquity, 0)}`;
+    }
+    if ($("sim-recovery-sub")) {
+      const rfTxt = sm.simCount === 0 ? "--" : sm.recoveryFactor >= 99 ? "∞ (0 DD)" : `${sm.recoveryFactor.toFixed(2)}x`;
+      $("sim-recovery-sub").textContent = `Recovery Factor: ${rfTxt}`;
+    }
+
+    const expEl = $("sim-expectancy");
+    if (expEl) {
+      const expSign = sm.expectancyUsd >= 0 ? "+" : "-";
+      expEl.textContent = sm.closedCount > 0 ? `${expSign}$${fmtPrice(Math.abs(sm.expectancyUsd))}` : "--";
+      expEl.style.color = sm.expectancyUsd > 0 ? "#34d399" : sm.expectancyUsd < 0 ? "#fb7185" : "#94a3b8";
+    }
+    if ($("sim-avg-wl")) {
+      const aw = sm.avgWinUsd !== null ? `+$${fmtPrice(sm.avgWinUsd)}` : "--";
+      const al = sm.avgLossUsd !== null ? `-$${fmtPrice(sm.avgLossUsd)}` : "--";
+      $("sim-avg-wl").textContent = `Avg W: ${aw} • Avg L: ${al}`;
+    }
+
+    if ($("sim-streak")) {
+      $("sim-streak").textContent = `${sm.maxWinStreak}W / ${sm.maxLossStreak}L max`;
+    }
+    if ($("sim-avg-lot")) {
+      $("sim-avg-lot").textContent = `Avg Size: ${sm.avgSizeText}`;
+    }
+
+    // Update hover summary defaults
+    const netSign = sm.netPnl >= 0 ? "+" : "-";
+    const pctSign = sm.roiPct >= 0 ? "+" : "";
+    const endCol = isUp ? "#34d399" : "#fb7185";
+    lastEquitySummaryHtml = {
+      left:
+        sm.simCount > 0
+          ? `<strong style="color:#e2e8f0">Kurva ${sm.simCount} Trade</strong> (${sm.wins}W / ${sm.losses}L) • Arahkan kursor untuk detail`
+          : `Belum ada trade tereksekusi di window ini`,
+      right:
+        sm.simCount > 0
+          ? `Modal $${fmtPrice(sm.initialCapital)} → <strong style="color:${endCol}">$${fmtPrice(sm.endEquity)} (${netSign}$${fmtPrice(Math.abs(sm.netPnl))} / ${pctSign}${sm.roiPct.toFixed(2)}%)</strong>`
+          : `Modal Awal: <strong>$${fmtPrice(sm.initialCapital)}</strong>`,
+    };
+    if ($("sim-hover-title")) $("sim-hover-title").innerHTML = lastEquitySummaryHtml.left;
+    if ($("sim-hover-metrics")) $("sim-hover-metrics").innerHTML = lastEquitySummaryHtml.right;
+
+    // Render BaselineSeries Equity Curve
+    const emptyEl = $("equity-empty-overlay");
+    if (emptyEl) emptyEl.style.display = sm.simCount === 0 ? "flex" : "none";
+
+    equityPointMeta = sim.metaByTime;
+    if (equityChart && equitySeries) {
+      equitySeries.applyOptions({
+        baseValue: { type: "price", price: sm.initialCapital },
+      });
+      if (equityBaselineLine) {
+        try {
+          equitySeries.removePriceLine(equityBaselineLine);
+        } catch (_) {}
+        equityBaselineLine = null;
+      }
+      equityBaselineLine = equitySeries.createPriceLine({
+        price: sm.initialCapital,
+        color: "rgba(148, 163, 184, 0.55)",
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: "MODAL",
+      });
+
+      if (sm.simCount > 0) {
+        equitySeries.setData(sim.points);
+        equitySeries.setMarkers(sim.markers);
+        equityChart.timeScale().fitContent();
+      } else {
+        equitySeries.setData([]);
+        equitySeries.setMarkers([]);
+      }
+    }
+
+    return sim;
+  }
+
   function renderHistory(asset) {
     const h = asset.history;
     const st = h.stats;
@@ -1169,10 +1650,13 @@
 
     $("hist-outcome-th").textContent = isPips ? "Hasil (Pips)" : "Hasil (USD)";
 
+    // Run & Render Equity Curve Simulation synced with exact backtest trades
+    const sim = renderEquitySimulation(asset);
+
     const tbody = $("hist-tbody");
     if (!h.signals.length) {
       const dirTxt = state.direction === "both" ? "BUY / SELL" : state.direction.toUpperCase();
-      tbody.innerHTML = `<tr><td colspan="8" class="empty-state">Belum ada signal ${dirTxt} pada ${st.window_bars} candle terakhir untuk mode <strong>${modeDisplayLabel(state.mode)}</strong> (${asset.tf_label}). Coba timeframe lain atau mode lain.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" class="empty-state">Belum ada signal ${dirTxt} pada ${st.window_bars} candle terakhir untuk mode <strong>${modeDisplayLabel(state.mode)}</strong> (${asset.tf_label}). Coba timeframe lain atau mode lain.</td></tr>`;
       return;
     }
 
@@ -1183,6 +1667,20 @@
         const tpPrice = s.tp ?? s.tp1;
         const pVal = s.outcome === "OPEN" ? Number(s.floating_pips ?? 0) : Number(s.realized_pips ?? 0);
         const ocLabel = `${s.outcome} (${fmtPips(pVal, pUnit, true)})`;
+
+        const sigKey = `${s.time}:${s.index ?? ""}`;
+        const rowSim = sim.bySignalKey.get(sigKey);
+        let simCellHtml = `<span style="color:var(--text-muted)">--</span>`;
+        if (rowSim) {
+          if (rowSim.excluded) {
+            simCellHtml = `<div class="sim-pnl-cell mono"><span style="color:var(--text-muted)">OPEN (skip)</span><span class="sim-pnl-sub">Saldo $${fmtPrice(rowSim.equityAfter)}</span></div>`;
+          } else {
+            const pCol = rowSim.pnlUsd > 0 ? "#34d399" : rowSim.pnlUsd < 0 ? "#fb7185" : "#94a3b8";
+            const pSign = rowSim.pnlUsd >= 0 ? "+" : "-";
+            simCellHtml = `<div class="sim-pnl-cell mono"><strong style="color:${pCol}">${pSign}$${fmtPrice(Math.abs(rowSim.pnlUsd))}</strong><span class="sim-pnl-sub">${rowSim.sizeText} • $${fmtPrice(rowSim.equityAfter)}</span></div>`;
+          }
+        }
+
         return `
           <tr data-time="${s.time}" title="Klik untuk lihat candle di Signal Box Chart • SL ${s.sl_pips} / TP ${s.tp_pips} ${pUnit}">
             <td class="mono">${fmtWib(s.time)}</td>
@@ -1193,6 +1691,7 @@
             <td class="mono" style="color:#34d399">${fmtPrice(tpPrice)}</td>
             <td style="color:var(--text-secondary)">${s.pattern}</td>
             <td><span class="outcome-pill ${ocClass} mono" title="SL ${s.sl_pips} ${pUnit} | TP ${s.tp_pips} ${pUnit}">${ocLabel}</span></td>
+            <td>${simCellHtml}</td>
           </tr>
         `;
       })
@@ -1381,11 +1880,21 @@
 
   // ---------- Wire Events ----------
   function bindEvents() {
-    // Restore saved inputs
+    // Restore saved inputs (sync Calculator & Equity Simulator defaults)
     const savedBal = localStorage.getItem("sig_balance");
     const savedRisk = localStorage.getItem("sig_risk_pct");
-    if (savedBal) $("calc-balance").value = savedBal;
-    if (savedRisk) $("calc-risk-pct").value = savedRisk;
+    if (savedBal) {
+      $("calc-balance").value = savedBal;
+      if ($("sim-capital")) $("sim-capital").value = savedBal;
+    }
+    if (savedRisk) {
+      $("calc-risk-pct").value = savedRisk;
+      if ($("sim-risk-pct")) $("sim-risk-pct").value = savedRisk;
+    }
+    if ($("sim-include-open")) {
+      $("sim-include-open").checked = state.simIncludeOpen;
+    }
+    syncSimModeUi();
 
     // Direction selector (ALL / BUY / SELL)
     document.querySelectorAll("#dir-group button").forEach((b) => {
@@ -1483,20 +1992,36 @@
     $("btn-refresh").addEventListener("click", () => fetchDashboard(false));
     $("btn-copy-setup").addEventListener("click", copySetupText);
 
-    // Calculator events
-    $("calc-balance").addEventListener("input", updateCalculator);
+    // Helper to re-render Equity Simulator + History PnL column immediately on input changes
+    const rerenderSim = () => {
+      syncSimModeUi();
+      if (state.data && state.data.assets[state.activeSymbol]) {
+        renderHistory(state.data.assets[state.activeSymbol]);
+      }
+    };
+
+    // Calculator events (synced bidirectionally with Equity Simulator)
+    $("calc-balance").addEventListener("input", () => {
+      if ($("sim-capital")) $("sim-capital").value = $("calc-balance").value;
+      updateCalculator();
+      rerenderSim();
+    });
     $("calc-risk-pct").addEventListener("input", () => {
+      if ($("sim-risk-pct")) $("sim-risk-pct").value = $("calc-risk-pct").value;
       document.querySelectorAll("#risk-presets .preset-btn").forEach((x) => {
         x.classList.toggle("active", parseFloat(x.dataset.risk) === parseFloat($("calc-risk-pct").value));
       });
       updateCalculator();
+      rerenderSim();
     });
     document.querySelectorAll("#risk-presets .preset-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         $("calc-risk-pct").value = btn.dataset.risk;
+        if ($("sim-risk-pct")) $("sim-risk-pct").value = btn.dataset.risk;
         document.querySelectorAll("#risk-presets .preset-btn").forEach((x) => x.classList.remove("active"));
         btn.classList.add("active");
         updateCalculator();
+        rerenderSim();
       });
     });
     document.querySelectorAll("#entry-mode-group button").forEach((btn) => {
@@ -1507,6 +2032,89 @@
         updateCalculator();
       });
     });
+
+    // Equity Curve Simulator events
+    document.querySelectorAll("#sim-mode-group button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.simMode = btn.dataset.simmode;
+        localStorage.setItem("sig_sim_mode", state.simMode);
+        rerenderSim();
+      });
+    });
+
+    if ($("sim-capital")) {
+      $("sim-capital").addEventListener("input", () => {
+        $("calc-balance").value = $("sim-capital").value;
+        updateCalculator();
+        rerenderSim();
+      });
+    }
+    document.querySelectorAll("#sim-cap-presets .sim-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if ($("sim-capital")) $("sim-capital").value = btn.dataset.cap;
+        $("calc-balance").value = btn.dataset.cap;
+        updateCalculator();
+        rerenderSim();
+      });
+    });
+
+    if ($("sim-risk-pct")) {
+      $("sim-risk-pct").addEventListener("input", () => {
+        $("calc-risk-pct").value = $("sim-risk-pct").value;
+        document.querySelectorAll("#risk-presets .preset-btn").forEach((x) => {
+          x.classList.toggle("active", parseFloat(x.dataset.risk) === parseFloat($("sim-risk-pct").value));
+        });
+        updateCalculator();
+        rerenderSim();
+      });
+    }
+    document.querySelectorAll("#sim-risk-presets .sim-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if ($("sim-risk-pct")) $("sim-risk-pct").value = btn.dataset.simrisk;
+        $("calc-risk-pct").value = btn.dataset.simrisk;
+        document.querySelectorAll("#risk-presets .preset-btn").forEach((x) => {
+          x.classList.toggle("active", parseFloat(x.dataset.risk) === parseFloat(btn.dataset.simrisk));
+        });
+        updateCalculator();
+        rerenderSim();
+      });
+    });
+
+    if ($("sim-fixed-lot")) {
+      $("sim-fixed-lot").addEventListener("input", () => {
+        const val = Math.max(0.001, parseFloat($("sim-fixed-lot").value) || 0.01);
+        if (state.activeSymbol === "XAUUSD") {
+          state.simFixedLotXau = val;
+          localStorage.setItem("sig_sim_lot_xau", String(val));
+        } else {
+          state.simFixedLotBtc = val;
+          localStorage.setItem("sig_sim_lot_btc", String(val));
+        }
+        rerenderSim();
+      });
+    }
+    document.querySelectorAll("#sim-lot-presets .sim-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const val = parseFloat(btn.dataset.simlot) || 0.05;
+        if ($("sim-fixed-lot")) $("sim-fixed-lot").value = String(val);
+        if (state.activeSymbol === "XAUUSD") {
+          state.simFixedLotXau = val;
+          localStorage.setItem("sig_sim_lot_xau", String(val));
+        } else {
+          state.simFixedLotBtc = val;
+          localStorage.setItem("sig_sim_lot_btc", String(val));
+        }
+        rerenderSim();
+      });
+    });
+
+    if ($("sim-include-open")) {
+      $("sim-include-open").addEventListener("change", () => {
+        state.simIncludeOpen = $("sim-include-open").checked;
+        localStorage.setItem("sig_sim_open", state.simIncludeOpen ? "1" : "0");
+        rerenderSim();
+      });
+    }
   }
 
   // ---------- Boot ----------
