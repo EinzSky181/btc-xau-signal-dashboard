@@ -22,9 +22,10 @@ class handler(BaseHTTPRequestHandler):
         symbol = (qs.get("symbol", ["BTCUSD"])[0] or "BTCUSD").upper()
         tf = (qs.get("tf", ["15m"])[0] or "15m").lower()
         mode = (qs.get("mode", ["smc_fvg"])[0] or "smc_fvg").lower()
+        direction = (qs.get("dir", ["both"])[0] or "both").lower()
 
         try:
-            data = engine.analyze_symbol(symbol=symbol, tf=tf, mode=mode, include_chart=True)
+            data = engine.analyze_symbol(symbol=symbol, tf=tf, mode=mode, include_chart=True, direction=direction)
             raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")

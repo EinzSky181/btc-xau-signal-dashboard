@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BTC & XAUUSD Buy Entry Signal Dashboard — Institutional Dark Terminal
+   BTC & XAUUSD Buy & Sell Entry Signal Dashboard — Institutional Dark Terminal
    ========================================================================== */
 
 :root {
@@ -432,6 +432,39 @@ html, body {
   border: 1px solid rgba(245, 158, 11, 0.45);
 }
 
+.verdict-badge.strong_sell {
+  background: rgba(244, 63, 94, 0.24);
+  color: #fda4af;
+  border: 1px solid rgba(244, 63, 94, 0.72);
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.26);
+}
+
+.verdict-badge.sell {
+  background: rgba(244, 63, 94, 0.17);
+  color: #fecdd3;
+  border: 1px solid rgba(244, 63, 94, 0.5);
+}
+
+.verdict-badge.watch_sell {
+  background: rgba(249, 115, 22, 0.16);
+  color: #fdba74;
+  border: 1px solid rgba(249, 115, 22, 0.45);
+}
+
+.verdict-badge.active_buy {
+  background: linear-gradient(135deg, rgba(20, 184, 166, 0.28), rgba(16, 185, 129, 0.22));
+  color: #99f6e4;
+  border: 1px solid rgba(45, 212, 191, 0.72);
+  box-shadow: 0 0 18px rgba(20, 184, 166, 0.28);
+}
+
+.verdict-badge.active_sell {
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.28), rgba(244, 63, 94, 0.22));
+  color: #fecdd3;
+  border: 1px solid rgba(251, 113, 133, 0.72);
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.28);
+}
+
 .verdict-badge.wait {
   background: rgba(100, 116, 139, 0.16);
   color: #cbd5e1;
@@ -631,6 +664,30 @@ html, body {
   color: #fcd34d;
 }
 
+.smc-chip.sell-on {
+  background: rgba(244, 63, 94, 0.15);
+  border-color: rgba(244, 63, 94, 0.42);
+  color: #fda4af;
+}
+
+.segmented button.dir-both.active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(16, 185, 129, 0.16));
+  color: #e0f2fe;
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.55);
+}
+
+.segmented button.dir-buy.active {
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+  box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.55);
+}
+
+.segmented button.dir-sell.active {
+  background: rgba(244, 63, 94, 0.22);
+  color: #fda4af;
+  box-shadow: inset 0 0 0 1px rgba(244, 63, 94, 0.55);
+}
+
 .segmented button.smc-btn.active {
   background: linear-gradient(135deg, rgba(167, 139, 250, 0.25), rgba(56, 189, 248, 0.2));
   color: #e9d5ff;
@@ -666,6 +723,15 @@ html, body {
 
 .fibox-card.show {
   display: block;
+}
+
+.fibox-card.sell {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.10), rgba(234, 179, 8, 0.06));
+  border-color: rgba(244, 63, 94, 0.36);
+}
+
+.fibox-card.sell .fibox-head {
+  color: #fda4af;
 }
 
 .fibox-head {
@@ -936,6 +1002,31 @@ html, body {
   border-color: rgba(245, 158, 11, 0.35);
 }
 
+.verdict-banner.strong_sell {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.20), rgba(244, 63, 94, 0.05));
+  border-color: rgba(244, 63, 94, 0.50);
+}
+
+.verdict-banner.sell {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.14), rgba(244, 63, 94, 0.04));
+  border-color: rgba(244, 63, 94, 0.38);
+}
+
+.verdict-banner.watch_sell {
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.15), rgba(249, 115, 22, 0.03));
+  border-color: rgba(249, 115, 22, 0.40);
+}
+
+.verdict-banner.active_buy {
+  background: linear-gradient(135deg, rgba(20, 184, 166, 0.20), rgba(16, 185, 129, 0.06));
+  border-color: rgba(45, 212, 191, 0.52);
+}
+
+.verdict-banner.active_sell {
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.20), rgba(244, 63, 94, 0.06));
+  border-color: rgba(251, 113, 133, 0.52);
+}
+
 .setup-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1033,6 +1124,12 @@ html, body {
   display: flex;
   justify-content: space-between;
   gap: 8px;
+}
+
+.be-note.hit {
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.52);
+  color: #a7f3d0;
 }
 
 /* ---------- 7-Pillar Checklist ---------- */

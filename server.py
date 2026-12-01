@@ -69,9 +69,10 @@ class handler(BaseHTTPRequestHandler):
             symbol = (qs.get("symbol", ["BTCUSD"])[0] or "BTCUSD").upper()
             tf = (qs.get("tf", ["15m"])[0] or "15m").lower()
             mode = (qs.get("mode", ["smc_fvg"])[0] or "smc_fvg").lower()
+            direction = (qs.get("dir", ["both"])[0] or "both").lower()
             try:
                 data = engine.get_full_dashboard_data(
-                    active_symbol=symbol, tf=tf, mode=mode
+                    active_symbol=symbol, tf=tf, mode=mode, direction=direction
                 )
                 self._send_json(data)
             except Exception as exc:
@@ -86,9 +87,10 @@ class handler(BaseHTTPRequestHandler):
             symbol = (qs.get("symbol", ["BTCUSD"])[0] or "BTCUSD").upper()
             tf = (qs.get("tf", ["15m"])[0] or "15m").lower()
             mode = (qs.get("mode", ["smc_fvg"])[0] or "smc_fvg").lower()
+            direction = (qs.get("dir", ["both"])[0] or "both").lower()
             try:
                 data = engine.analyze_symbol(
-                    symbol=symbol, tf=tf, mode=mode, include_chart=True
+                    symbol=symbol, tf=tf, mode=mode, include_chart=True, direction=direction
                 )
                 self._send_json(data)
             except Exception as exc:

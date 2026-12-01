@@ -1,9 +1,9 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BTC &amp; XAUUSD Buy Entry Signal Dashboard</title>
+  <title>BTC &amp; XAUUSD Signal Entry Dashboard (BUY &amp; SELL)</title>
   <link rel="stylesheet" href="/style.css" />
   <script src="/vendor/lightweight-charts.standalone.production.js"></script>
 </head>
@@ -11,15 +11,15 @@
   <!-- Sticky Header -->
   <header class="topbar">
     <div class="brand">
-      <div class="brand-mark">▲</div>
+      <div class="brand-mark">⇅</div>
       <div>
         <div class="brand-title">
-          <span>BUY ENTRY TERMINAL</span>
+          <span>SIGNAL ENTRY TERMINAL</span>
           <span id="session-pill" class="session-pill">Loading session...</span>
         </div>
         <div class="brand-sub">
           <span class="live-dot" id="live-dot"></span>
-          <span>Live BTC/USD &amp; XAU/USD Confluence Engine</span>
+          <span>Live BTC/USD &amp; XAU/USD BUY &amp; SELL Engine</span>
           <span>•</span>
           <span id="wib-clock" class="mono">--:--:-- WIB</span>
         </div>
@@ -27,6 +27,13 @@
     </div>
 
     <div class="controls-group">
+      <!-- Signal Direction Selector -->
+      <div class="segmented" id="dir-group" aria-label="Signal Direction">
+        <button data-dir="both" class="dir-both active" title="Scan sinyal BUY &amp; SELL sekaligus">ALL</button>
+        <button data-dir="buy" class="dir-buy" title="Hanya tampilkan sinyal BUY">BUY</button>
+        <button data-dir="sell" class="dir-sell" title="Hanya tampilkan sinyal SELL">SELL</button>
+      </div>
+
       <!-- Timeframe Selector -->
       <div class="segmented" id="tf-group" aria-label="Timeframe">
         <button data-tf="1m">M1</button>
@@ -49,7 +56,7 @@
       </div>
 
       <!-- Sound Alert Toggle -->
-      <button class="icon-btn" id="btn-sound" title="Bunyikan alarm saat muncul signal BUY / STRONG BUY">
+      <button class="icon-btn" id="btn-sound" title="Bunyikan alarm saat muncul signal BUY / SELL">
         <span id="sound-icon">🔕</span>
         <span>Alert</span>
       </button>
@@ -109,7 +116,7 @@
 
         <div class="card-levels-strip">
           <div class="mini-level">
-            <div class="mini-level-lbl">Buy Limit Zone</div>
+            <div class="mini-level-lbl" id="btc-limit-lbl">Buy Limit Zone</div>
             <div class="mini-level-val zone mono" id="btc-limit">--</div>
           </div>
           <div class="mini-level">
@@ -192,7 +199,7 @@
 
         <div class="card-levels-strip">
           <div class="mini-level">
-            <div class="mini-level-lbl">Buy Limit Zone</div>
+            <div class="mini-level-lbl" id="xau-limit-lbl">Buy Limit Zone</div>
             <div class="mini-level-val zone mono" id="xau-limit">--</div>
           </div>
           <div class="mini-level">
@@ -253,8 +260,9 @@
               <button class="toggle-chip on" data-layer="ema50"><span class="swatch" style="background:#f59e0b"></span>EMA 50</button>
               <button class="toggle-chip on" data-layer="ema200"><span class="swatch" style="background:#a78bfa"></span>EMA 200</button>
               <button class="toggle-chip on" data-layer="vwap"><span class="swatch" style="background:#f472b6"></span>VWAP</button>
+              <button class="toggle-chip on" data-layer="limitBox"><span class="swatch" style="background:#38bdf8"></span>Limit Box</button>
               <button class="toggle-chip on" data-layer="levels"><span class="swatch" style="background:#10b981"></span>SL/TP Lines</button>
-              <button class="toggle-chip on" data-layer="markers"><span class="swatch" style="background:#34d399"></span>Buy Markers</button>
+              <button class="toggle-chip on" data-layer="markers"><span class="swatch" style="background:#34d399"></span>Signal Markers</button>
             </div>
           </div>
 
@@ -341,9 +349,9 @@
                 </div>
               </div>
 
-              <div class="calc-pnl-grid mono">
+              <div class="calc-pnl-grid mono" id="calc-pnl-grid">
                 <div class="calc-pnl-box">
-                  <div style="font-size:10.5px; color:var(--text-muted);">Est. TP1</div>
+                  <div style="font-size:10.5px; color:var(--text-muted);" id="calc-tp1-lbl">Est. TP1</div>
                   <div style="font-size:13.5px; font-weight:700; color:var(--emerald-bright); margin-top:2px;" id="calc-tp1-usd">+$0</div>
                 </div>
                 <div class="calc-pnl-box">
@@ -381,7 +389,7 @@
             <div class="perf-kpi-card">
               <div class="perf-kpi-lbl">Net Return (R)</div>
               <div class="perf-kpi-num" id="kpi-netr">0.00R</div>
-              <div class="perf-kpi-sub">50% TP1 + BE runner</div>
+              <div class="perf-kpi-sub">Partial TP + SL ke BE</div>
             </div>
             <div class="perf-kpi-card">
               <div class="perf-kpi-lbl">Profit Factor</div>
@@ -408,7 +416,7 @@
                   <th>Score</th>
                   <th>Entry</th>
                   <th>SL</th>
-                  <th>TP1 / TP2</th>
+                  <th>TP1 / TP2 / TP3</th>
                   <th>Trigger</th>
                   <th>Hasil (Max R)</th>
                 </tr>
@@ -426,14 +434,14 @@
         <!-- Trade Setup Plan -->
         <div class="panel">
           <div class="panel-header">
-            <div class="panel-title" id="setup-panel-title">Rencana Buy Entry • BTC/USD</div>
+            <div class="panel-title" id="setup-panel-title">Rencana Entry • BTC/USD</div>
             <button class="icon-btn" id="btn-copy-setup">📋 Copy Setup</button>
           </div>
           <div class="panel-body">
             <div class="verdict-banner wait" id="detail-verdict-banner">
               <div>
                 <div style="font-size:11px; color:var(--text-secondary);">STATUS SIGNAL SAAT INI</div>
-                <div style="font-size:18px; font-weight:800; margin-top:2px;" id="detail-verdict-text">WAIT / NO BUY</div>
+                <div style="font-size:18px; font-weight:800; margin-top:2px;" id="detail-verdict-text">WAIT / NO TRADE</div>
               </div>
               <div style="text-align:right;">
                 <div style="font-size:11px; color:var(--text-secondary);">CONFLUENCE</div>
@@ -463,12 +471,12 @@
 
             <div class="setup-grid">
               <div class="setup-box">
-                <div class="setup-lbl"><span>Market Entry</span><span>LIVE</span></div>
+                <div class="setup-lbl"><span id="tp-entry-lbl">Market Entry</span><span id="tp-entry-tag" class="mono">LIVE</span></div>
                 <div class="setup-price mono" id="tp-market">--</div>
                 <div class="setup-meta" id="tp-sup-res">Support: --</div>
               </div>
               <div class="setup-box limit-box">
-                <div class="setup-lbl"><span>Buy Limit Zone</span><span style="color:var(--sky)">PULLBACK</span></div>
+                <div class="setup-lbl"><span id="tp-limit-lbl">Buy Limit Zone</span><span style="color:var(--sky)">PULLBACK</span></div>
                 <div class="setup-price mono" style="font-size:13.5px; color:var(--sky);" id="tp-limit-zone">--</div>
                 <div class="setup-meta">Area cicil / antre ideal</div>
               </div>
@@ -503,8 +511,8 @@
               </div>
             </div>
 
-            <div class="be-note">
-              <span>🛡 Breakeven Trigger (1:1R):</span>
+            <div class="be-note" id="be-note">
+              <span id="be-label">🛡 Geser SL ke BE (saat TP1):</span>
               <strong class="mono" id="tp-be">--</strong>
             </div>
           </div>
@@ -513,7 +521,7 @@
         <!-- 7-Pillar / 8-Gate Confluence Checklist -->
         <div class="panel">
           <div class="panel-header">
-            <div class="panel-title" id="checklist-panel-title">Checklist Konfluensi Buy (7 Pilar)</div>
+            <div class="panel-title" id="checklist-panel-title">Checklist Konfluensi (7 Pilar)</div>
             <span class="tag-chip mono" id="checklist-pass-count">0/7 PASS</span>
           </div>
           <div class="panel-body">

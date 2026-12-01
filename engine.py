@@ -20,6 +20,7 @@ import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
 import fibox_v2
+import sell_mirror
 
 # ---------------------------------------------------------------------------
 # Configuration & Constants
@@ -65,9 +66,10 @@ MODE_CONFIG = {
         "require_htf_non_bearish": False,
         "require_uptrend": False,
         "max_rsi": 75.0,
-        "tp1_r": 1.5,
-        "tp2_r": 2.5,
-        "tp3_r": 4.0,
+        "tp1_r": 0.6,
+        "tp2_r": 1.2,
+        "tp3_r": 2.4,
+        "tp_w": (0.4, 0.3, 0.3),
         "sl_style": "V2 INVALIDATION SL",
     },
     "smc_fvg": {
@@ -79,9 +81,10 @@ MODE_CONFIG = {
         "require_htf_non_bearish": False,
         "require_uptrend": False,
         "max_rsi": 68.0,
-        "tp1_r": 1.2,
-        "tp2_r": 2.2,
-        "tp3_r": 3.5,
+        "tp1_r": 1.0,
+        "tp2_r": 1.5,
+        "tp3_r": 2.4,
+        "tp_w": (0.5, 0.25, 0.25),
         "sl_style": "STRUCTURAL SL",
     },
     "scalping": {
@@ -94,8 +97,9 @@ MODE_CONFIG = {
         "require_uptrend": False,
         "max_rsi": 67.0,
         "tp1_r": 1.0,
-        "tp2_r": 1.6,
+        "tp2_r": 1.5,
         "tp3_r": 2.4,
+        "tp_w": (0.5, 0.25, 0.25),
         "sl_style": "SCALP SL",
     },
     "sniper_tight": {
@@ -107,9 +111,10 @@ MODE_CONFIG = {
         "require_htf_non_bearish": False,
         "require_uptrend": False,
         "max_rsi": 65.0,
-        "tp1_r": 1.5,
-        "tp2_r": 3.0,
-        "tp3_r": 5.0,
+        "tp1_r": 0.5,
+        "tp2_r": 1.5,
+        "tp3_r": 3.5,
+        "tp_w": (0.34, 0.33, 0.33),
         "sl_style": "TIGHT SL",
     },
     "conservative": {
@@ -121,9 +126,10 @@ MODE_CONFIG = {
         "require_htf_non_bearish": True,
         "require_uptrend": True,
         "max_rsi": 65.0,
-        "tp1_r": 1.2,
-        "tp2_r": 2.0,
-        "tp3_r": 3.2,
+        "tp1_r": 1.0,
+        "tp2_r": 1.5,
+        "tp3_r": 2.4,
+        "tp_w": (0.5, 0.25, 0.25),
         "sl_style": "STRUCTURAL SL",
     },
     "balanced": {
@@ -135,9 +141,10 @@ MODE_CONFIG = {
         "require_htf_non_bearish": False,
         "require_uptrend": True,
         "max_rsi": 69.0,
-        "tp1_r": 1.2,
-        "tp2_r": 2.0,
-        "tp3_r": 3.2,
+        "tp1_r": 1.0,
+        "tp2_r": 1.5,
+        "tp3_r": 2.4,
+        "tp_w": (0.5, 0.25, 0.25),
         "sl_style": "STRUCTURAL SL",
     },
     "aggressive": {
@@ -149,9 +156,10 @@ MODE_CONFIG = {
         "require_htf_non_bearish": False,
         "require_uptrend": False,
         "max_rsi": 72.0,
-        "tp1_r": 1.2,
-        "tp2_r": 2.0,
-        "tp3_r": 3.2,
+        "tp1_r": 1.0,
+        "tp2_r": 1.5,
+        "tp3_r": 2.4,
+        "tp_w": (0.5, 0.25, 0.25),
         "sl_style": "STRUCTURAL SL",
     },
 }
@@ -707,9 +715,12 @@ def analyze_smc_context(
     atr = ind["atr14"][idx] or (price * 0.0025)
 
     # 1. Active Uninvalidated Bullish FVGs (3-candle imbalance: low[k] > high[k-2])
+    # On live forming candle (idx == len-1), only count CLOSED 3-candle FVGs so zones stay fixed
+    is_live_bar = (idx == len(candles) - 1)
+    fvg_end = idx if is_live_bar else (idx + 1)
     active_fvgs: List[Dict[str, Any]] = []
     scan_start = max(2, idx - 65)
-    for k in range(scan_start, idx + 1):
+    for k in range(scan_start, fvg_end):
         c0 = candles[k - 2]
         c1 = candles[k - 1]
         c2 = candles[k]
@@ -762,8 +773,10 @@ def analyze_smc_context(
     nearest_fvg = fvg_tapped[-1] if fvg_tapped else (fvg_below[0] if fvg_below else None)
 
     # 2. Active Bullish Order Blocks (last red candle before bullish displacement >= 1.0*ATR)
+    # On live forming candle, require closed displacement candle so OB doesn't flicker
+    ob_end = max(1, idx - 1) if is_live_bar else idx
     active_obs: List[Dict[str, Any]] = []
-    for k in range(max(1, idx - 65), idx):
+    for k in range(max(1, idx - 65), ob_end):
         prev = candles[k]
         nxt = candles[k + 1]
         atr_k = ind["atr14"][k] or atr
@@ -834,9 +847,11 @@ def analyze_smc_context(
                 break
 
     # 5. Dealing Range, Equilibrium (50%), Discount & OTE (61.8% - 78.6% retracement)
-    win_start = max(0, idx - 45)
-    range_low = min(candles[j]["low"] for j in range(win_start, idx + 1))
-    range_high = max(candles[j]["high"] for j in range(win_start, idx + 1))
+    # Anchor dealing range to closed bars on live candle so OTE/EQ levels stay steady while price ticks
+    rng_end = max(0, idx - 1) if is_live_bar else idx
+    win_start = max(0, rng_end - 45)
+    range_low = min(candles[j]["low"] for j in range(win_start, rng_end + 1))
+    range_high = max(candles[j]["high"] for j in range(win_start, rng_end + 1))
     span = max(range_high - range_low, atr)
     equilibrium = (range_low + range_high) / 2.0
     pos_pct = ((price - range_low) / span) * 100.0  # 0% = low, 50% = EQ, 100% = high
@@ -1003,6 +1018,40 @@ def detect_bullish_rsi_divergence(
     if r1 is None or r2 is None:
         return False
     return bool(p2 <= p1 + 0.2 * atr and r2 >= r1 + 2.5 and r1 <= 44.0)
+
+
+# ---------------------------------------------------------------------------
+# Fixed Structural SL Helper (SL stays anchored when live price moves!)
+# ---------------------------------------------------------------------------
+
+def _anchor_structural_sl(
+    price: float,
+    limit_low: float,
+    limit_mid: float,
+    inval_low: float,
+    atr_s: float,
+    sl_buf: float,
+    min_poi_dist: float,
+    max_poi_dist: float,
+    min_gap_below_zone: float,
+    fallback_low: float,
+) -> Tuple[float, float]:
+    """
+    Anchor SL strictly to structural invalidation below the Limit Zone POI
+    (clamped relative to fixed `limit_mid`, NEVER relative to live ticking `price`).
+    Only re-anchors below `price` if price breaks downward through the invalidation.
+    """
+    raw_sl = min(inval_low, limit_low) - sl_buf
+    poi_dist = max(min_poi_dist, min(max_poi_dist, limit_mid - raw_sl))
+    sl_price = min(limit_mid - poi_dist, limit_low - min_gap_below_zone)
+
+    if sl_price >= price - 0.10 * atr_s:
+        sl_price = min(fallback_low, price) - max(sl_buf, min_poi_dist * 0.5)
+        if price - sl_price < min_poi_dist:
+            sl_price = price - min_poi_dist
+
+    market_risk = max(price - sl_price, min_poi_dist)
+    return sl_price, market_risk
 
 
 # ---------------------------------------------------------------------------
@@ -1307,38 +1356,60 @@ def evaluate_smc_fvg_signal(
             else "Belum ada struktur BOS / FVG bullish aktif. Sabar tunggu POI."
         )
 
-    # --- SMC Trade Plan (Anchored directly to FVG / OB / SSL) ---
+    # --- SMC Trade Plan (Fixed Structural POI & Fixed Structural SL — never drags up with live price) ---
+    is_live = (idx == len(candles) - 1)
+    ref_idx = max(0, idx - 1) if is_live else idx
+    atr_s = ind["atr14"][ref_idx] or atr
+
     if nfvg:
         limit_low = nfvg["bottom"]
         limit_high = nfvg["top"]
         poi_low = nfvg["bottom"]
+        zone_start = nfvg["time"]
     elif nob:
         limit_low = nob["low"]
         limit_high = nob["high"]
         poi_low = nob["low"]
+        zone_start = nob["time"]
     else:
-        limit_low = max(smc["ote_bot"], price - 1.0 * atr)
-        limit_high = min(price, max(smc["ote_top"], price - 0.25 * atr))
-        if limit_low > limit_high:
-            limit_low, limit_high = price - 0.7 * atr, price - 0.15 * atr
+        limit_low = smc["ote_bot"]
+        limit_high = smc["ote_top"]
+        if limit_high - limit_low < 0.15 * atr_s:
+            limit_high = limit_low + 0.45 * atr_s
         poi_low = limit_low
+        zone_start = candles[max(0, ref_idx - 30)]["time"]
     limit_mid = (limit_low + limit_high) / 2.0
 
-    recent_low = min(candles[j]["low"] for j in range(max(0, idx - 14), idx + 1))
-    # Gold intraday (M1/M5/M15) uses tighter structural cap so TP1 stays reachable inside session leg
-    sl_buf = 0.35 * atr if is_gold else 0.42 * atr
-    sl_anchor = min(poi_low, recent_low, smc["ssl_level"] or poi_low) - sl_buf
-    min_sl_atr = 1.20 * atr if (is_gold and tf in ("1m", "5m", "15m")) else 1.50 * atr
-    max_sl_atr = 1.95 * atr if (is_gold and tf in ("1m", "5m", "15m")) else 2.60 * atr
-    risk_dist = max(min_sl_atr, min(max_sl_atr, price - sl_anchor))
-    if is_gold:
-        risk_dist = max(risk_dist, 1.00 if tf == "1m" else 1.40)  # min 10-14 pips floor for Gold SMC
-    sl_price = price - risk_dist
+    closed_swings = [p for _, p in swing_lows if p <= limit_low + 0.25 * atr_s]
+    nearest_sw = max(closed_swings[-4:]) if closed_swings else limit_low
+    inval_low = min(poi_low, smc["ssl_level"] or poi_low)
+    if nearest_sw < inval_low and (limit_mid - nearest_sw) <= 2.2 * atr_s:
+        inval_low = nearest_sw
+    recent_low = min(candles[j]["low"] for j in range(max(0, ref_idx - 14), ref_idx + 1))
+
+    sl_buf = (0.35 if is_gold else 0.42) * atr_s
+    min_poi_sl = max(
+        (1.10 if (is_gold and tf in ("1m", "5m", "15m")) else 1.35) * atr_s,
+        (1.00 if tf == "1m" else 1.40) if is_gold else 0.0,
+    )
+    max_poi_sl = (1.95 if (is_gold and tf in ("1m", "5m", "15m")) else 2.60) * atr_s
+    sl_price, risk_dist = _anchor_structural_sl(
+        price=price,
+        limit_low=limit_low,
+        limit_mid=limit_mid,
+        inval_low=inval_low,
+        atr_s=atr_s,
+        sl_buf=sl_buf,
+        min_poi_dist=min_poi_sl,
+        max_poi_dist=max_poi_sl,
+        min_gap_below_zone=0.15 * atr_s,
+        fallback_low=recent_low,
+    )
 
     tp1 = price + cfg["tp1_r"] * risk_dist
     tp2 = price + cfg["tp2_r"] * risk_dist
     tp3 = price + cfg["tp3_r"] * risk_dist
-    be_trigger = price + 1.0 * risk_dist
+    be_trigger = price + cfg["tp1_r"] * risk_dist
 
     def _dist_obj(target: float, entry_ref: float) -> Dict[str, Any]:
         diff = abs(target - entry_ref)
@@ -1359,9 +1430,10 @@ def evaluate_smc_fvg_signal(
         "limit_zone_low": round(limit_low, dec),
         "limit_zone_high": round(limit_high, dec),
         "limit_entry_mid": round(limit_mid, dec),
+        "limit_zone_start": zone_start,
         "sl": _dist_obj(sl_price, price),
         "sl_style": cfg["sl_style"],
-        "sl_atr_mult": round(risk_dist / max(atr, 1e-9), 2),
+        "sl_atr_mult": round(risk_dist / max(atr_s, 1e-9), 2),
         "be_trigger": _dist_obj(be_trigger, price),
         "tp1": {**_dist_obj(tp1, price), "rr": f"1:{cfg['tp1_r']}"},
         "tp2": {**_dist_obj(tp2, price), "rr": f"1:{cfg['tp2_r']}"},
@@ -1695,23 +1767,50 @@ def evaluate_scalping_signal(
             else "Belum ada flow scalping bullish."
         )
 
-    # --- Scalping Trade Plan (Compact SL + Fast Targets 1:1.0 / 1:1.6 / 1:2.4) ---
-    anchor_mid = e9 if (e9 and e9 <= price) else price - 0.25 * atr
-    limit_high = min(price, anchor_mid + 0.10 * atr)
-    limit_low = min(limit_high - 0.15 * atr, (e21 if (e21 and e21 < limit_high) else anchor_mid - 0.35 * atr))
-    limit_mid = (limit_low + limit_high) / 2.0
+    # --- Scalping Trade Plan (Fixed Structural Swing SL — never floats with live price) ---
+    is_live = (idx == len(candles) - 1)
+    ref_idx = max(0, idx - 1) if is_live else idx
+    atr_s = ind["atr14"][ref_idx] or atr
+    e9_s = ind["ema9"][ref_idx]
+    e21_s = ind["ema21"][ref_idx]
 
-    micro_low = min(candles[j]["low"] for j in range(max(0, idx - 6), idx + 1))
-    sl_raw = price - (micro_low - 0.25 * atr)
-    risk_dist = max(0.95 * atr, min(1.55 * atr, sl_raw))
-    if is_gold:
-        risk_dist = max(risk_dist, 1.20)  # min 12 pips floor for XAUUSD scalp
-    sl_price = price - risk_dist
+    if e9_s is not None and e21_s is not None:
+        limit_low = min(e9_s, e21_s) - 0.08 * atr_s
+        limit_high = max(e9_s, e21_s) + 0.08 * atr_s
+    else:
+        ref_c = candles[ref_idx]["close"]
+        limit_low = ref_c - 0.35 * atr_s
+        limit_high = ref_c - 0.05 * atr_s
+    if limit_high - limit_low < 0.12 * atr_s:
+        limit_low -= 0.08 * atr_s
+        limit_high += 0.08 * atr_s
+    limit_mid = (limit_low + limit_high) / 2.0
+    zone_start = candles[max(0, ref_idx - 20)]["time"]
+
+    micro_low = min(candles[j]["low"] for j in range(max(0, ref_idx - 10), ref_idx + 1))
+    closed_swings = [p for _, p in swing_lows if p <= limit_low + 0.25 * atr_s]
+    inval_low = (
+        max(closed_swings[-3:])
+        if (closed_swings and (limit_mid - max(closed_swings[-3:])) <= 1.8 * atr_s)
+        else micro_low
+    )
+    sl_price, risk_dist = _anchor_structural_sl(
+        price=price,
+        limit_low=limit_low,
+        limit_mid=limit_mid,
+        inval_low=inval_low,
+        atr_s=atr_s,
+        sl_buf=0.25 * atr_s,
+        min_poi_dist=max(0.85 * atr_s, 1.20 if is_gold else 0.0),
+        max_poi_dist=1.55 * atr_s,
+        min_gap_below_zone=0.15 * atr_s,
+        fallback_low=micro_low,
+    )
 
     tp1 = price + cfg["tp1_r"] * risk_dist
     tp2 = price + cfg["tp2_r"] * risk_dist
     tp3 = price + cfg["tp3_r"] * risk_dist
-    be_trigger = price + 0.8 * risk_dist
+    be_trigger = price + cfg["tp1_r"] * risk_dist
 
     def _dist_obj(target: float, entry_ref: float) -> Dict[str, Any]:
         diff = abs(target - entry_ref)
@@ -1727,9 +1826,10 @@ def evaluate_scalping_signal(
         "limit_zone_low": round(limit_low, dec),
         "limit_zone_high": round(limit_high, dec),
         "limit_entry_mid": round(limit_mid, dec),
+        "limit_zone_start": zone_start,
         "sl": _dist_obj(sl_price, price),
         "sl_style": cfg["sl_style"],
-        "sl_atr_mult": round(risk_dist / max(atr, 1e-9), 2),
+        "sl_atr_mult": round(risk_dist / max(atr_s, 1e-9), 2),
         "be_trigger": _dist_obj(be_trigger, price),
         "tp1": {**_dist_obj(tp1, price), "rr": f"1:{cfg['tp1_r']}"},
         "tp2": {**_dist_obj(tp2, price), "rr": f"1:{cfg['tp2_r']}"},
@@ -1940,17 +2040,57 @@ def evaluate_sniper_tight_signal(
     total_score += p6
     checklist.append({"id": "sn_kz", "title": "Gold Killzone / Volume Climax" if is_gold else "Volume Absorption", "score": p6, "max": 5, "status": p6_st, "detail": p6_txt})
 
-    # Pillar 7: Tight-SL Geometry Feasibility Check — 5 pts
-    trigger_low = min(c["low"], prev["low"]) if (prev["low"] < c["low"] and (price - prev["low"]) <= 1.15 * atr) else c["low"]
-    raw_tight_dist = (price - trigger_low) + 0.18 * atr
-    tight_atr_mult = raw_tight_dist / max(atr, 1e-9)
-    sl_is_compact = tight_atr_mult <= 1.25
-    if sl_is_compact:
-        p7, p7_st, p7_txt = 5, "pass", f"Tight SL ideal: {tight_atr_mult:.2f}x ATR tepat di bawah wick!"
+    # Pillar 7: Fixed Structural Sniper POI & Tight-SL Geometry Feasibility Check — 5 pts
+    is_live = (idx == len(candles) - 1)
+    ref_idx = max(0, idx - 1) if is_live else idx
+    atr_s = ind["atr14"][ref_idx] or atr
+
+    # Anchor Limit Zone strictly to closed structural POI (FVG / OB / SSL Sweep / Demand) — NEVER floats with live price!
+    if nfvg:
+        limit_low = nfvg["bottom"]
+        limit_high = nfvg["top"]
+        zone_start = nfvg["time"]
+    elif nob:
+        limit_low = nob["low"]
+        limit_high = nob["high"]
+        zone_start = nob["time"]
+    elif smc["ssl_sweep"] and smc["ssl_level"] is not None:
+        sweep_lo = min(candles[j]["low"] for j in range(max(0, ref_idx - 5), ref_idx + 1))
+        limit_low = sweep_lo
+        limit_high = max(smc["ssl_level"], sweep_lo + 0.30 * atr_s)
+        zone_start = candles[max(0, ref_idx - 5)]["time"]
     else:
-        p7, p7_st, p7_txt = 1, "fail", f"Candle terlalu panjang ({tight_atr_mult:.2f}x ATR) — tunggu Sniper Limit 50% wick"
+        limit_low = nearest_demand
+        limit_high = nearest_demand + 0.38 * atr_s
+        zone_start = candles[max(0, ref_idx - 25)]["time"]
+    if limit_high - limit_low < 0.12 * atr_s:
+        limit_high = limit_low + 0.25 * atr_s
+    limit_mid = (limit_low + limit_high) / 2.0
+
+    inval_low = min(limit_low, smc["ssl_level"] if (smc["ssl_sweep"] and smc["ssl_level"] is not None) else limit_low)
+    fallback_low = min(candles[j]["low"] for j in range(max(0, ref_idx - 6), ref_idx + 1))
+    min_poi_sl = max(0.55 * atr_s, 1.00 if is_gold else 0.0)
+    sl_price, risk_dist = _anchor_structural_sl(
+        price=price,
+        limit_low=limit_low,
+        limit_mid=limit_mid,
+        inval_low=inval_low,
+        atr_s=atr_s,
+        sl_buf=max(0.20 * atr_s, 0.35 if is_gold else 0.0),
+        min_poi_dist=min_poi_sl,
+        max_poi_dist=1.15 * atr_s,
+        min_gap_below_zone=0.12 * atr_s,
+        fallback_low=fallback_low,
+    )
+    trigger_low = inval_low
+    tight_atr_mult = risk_dist / max(atr_s, 1e-9)
+    sl_is_compact = tight_atr_mult <= 1.35
+    if sl_is_compact:
+        p7, p7_st, p7_txt = 5, "pass", f"Tight SL ideal: {tight_atr_mult:.2f}x ATR tepat di bawah POI/wick!"
+    else:
+        p7, p7_st, p7_txt = 1, "fail", f"Harga sudah jauh dari SL tetap ({tight_atr_mult:.2f}x ATR) — antre di Limit Zone"
     total_score += p7
-    checklist.append({"id": "sn_geom", "title": "Tight SL Geometry (≤ 1.25x ATR)", "score": p7, "max": 5, "status": p7_st, "detail": p7_txt})
+    checklist.append({"id": "sn_geom", "title": "Tight SL Geometry (≤ 1.35x ATR)", "score": p7, "max": 5, "status": p7_st, "detail": p7_txt})
 
     # --- Sniper Guardrails (Precision POI + Anti-Waterfall Tight SL Protection) ---
     guard_reasons: List[str] = []
@@ -1983,10 +2123,10 @@ def evaluate_sniper_tight_signal(
 
     if not blocked_buy and total_score >= cfg["strong_buy"]:
         verdict, verdict_code = "STRONG BUY", "strong_buy"
-        verdict_hint = "A+ SNIPER TIGHT SL! Sweep/POI rejection presisi dengan R:R besar (1:1.5 hingga 1:5.0)."
+        verdict_hint = "A+ SNIPER TIGHT SL! Sweep/POI rejection presisi dengan R:R besar (1:0.5 hingga 1:3.5)."
     elif not blocked_buy and total_score >= cfg["buy_entry"]:
         verdict, verdict_code = "BUY ENTRY", "buy"
-        verdict_hint = "Sniper Tight SL valid! Bisa entry market atau pasang Sniper Limit di 50% wick."
+        verdict_hint = "Sniper Tight SL valid! Bisa entry market atau cicil di kotak Sniper Limit Zone."
     elif total_score >= cfg["watch"]:
         verdict, verdict_code = "WATCH / PULLBACK", "watch"
         verdict_hint = (
@@ -2002,23 +2142,11 @@ def evaluate_sniper_tight_signal(
             else "Belum ada titik ekstrem POI/Sweep untuk Tight SL."
         )
 
-    # --- Sniper TRUE Tight SL Trade Plan (0.58–1.15x ATR safely below rejection wick, R:R 1:1.5 / 1:3.0 / 1:5.0) ---
-    wick_mid = l + 0.50 * (price - l)
-    limit_high = min(price, max(wick_mid, nfvg["top"] if nfvg else wick_mid))
-    limit_low = max(trigger_low, min(wick_mid - 0.15 * atr, nfvg["bottom"] if nfvg else trigger_low + 0.10 * atr))
-    if limit_low > limit_high:
-        limit_low, limit_high = trigger_low + 0.08 * atr, wick_mid
-    limit_mid = (limit_low + limit_high) / 2.0
-
-    risk_dist = max(0.58 * atr, min(1.15 * atr, raw_tight_dist))
-    if is_gold:
-        risk_dist = max(risk_dist, 1.00)  # min 10 pips floor on XAUUSD so broker spread never snipes Tight SL
-    sl_price = price - risk_dist
-
+    # --- Sniper Fixed Structural Tight SL Trade Plan ---
     tp1 = price + cfg["tp1_r"] * risk_dist
     tp2 = price + cfg["tp2_r"] * risk_dist
     tp3 = price + cfg["tp3_r"] * risk_dist
-    be_trigger = price + 1.0 * risk_dist
+    be_trigger = price + cfg["tp1_r"] * risk_dist
 
     def _dist_obj(target: float, entry_ref: float) -> Dict[str, Any]:
         diff = abs(target - entry_ref)
@@ -2034,9 +2162,10 @@ def evaluate_sniper_tight_signal(
         "limit_zone_low": round(limit_low, dec),
         "limit_zone_high": round(limit_high, dec),
         "limit_entry_mid": round(limit_mid, dec),
+        "limit_zone_start": zone_start,
         "sl": _dist_obj(sl_price, price),
         "sl_style": cfg["sl_style"],
-        "sl_atr_mult": round(risk_dist / max(atr, 1e-9), 2),
+        "sl_atr_mult": round(risk_dist / max(atr_s, 1e-9), 2),
         "be_trigger": _dist_obj(be_trigger, price),
         "tp1": {**_dist_obj(tp1, price), "rr": f"1:{cfg['tp1_r']}"},
         "tp2": {**_dist_obj(tp2, price), "rr": f"1:{cfg['tp2_r']}"},
@@ -2335,30 +2464,60 @@ def evaluate_buy_signal(
             else "Momentum/struktur belum mendukung Buy Entry. Sabar tunggu konfirmasi."
         )
 
-    # --- Trade Plan ---
-    pullback_anchors = [
-        lvl for lvl in [e20, vwap, nearest_support]
-        if lvl is not None and (price - 1.35 * atr) <= lvl <= price
-    ]
-    if pullback_anchors:
-        limit_high = min(price, max(pullback_anchors) + 0.12 * atr)
-        limit_low = max(min(pullback_anchors) - 0.18 * atr, price - 1.25 * atr)
+    # --- Trade Plan (Fixed Structural Limit Zone & Structural SL — never drags up with live price) ---
+    is_live = (idx == len(candles) - 1)
+    ref_idx = max(0, idx - 1) if is_live else idx
+    atr_s = ind["atr14"][ref_idx] or atr
+    e20_s = ind["ema20"][ref_idx]
+    e50_s = ind["ema50"][ref_idx]
+    vwap_s = ind["vwap"][ref_idx]
+
+    nfvg_c = smc["nearest_fvg"]
+    if nfvg_c:
+        limit_low = nfvg_c["bottom"]
+        limit_high = nfvg_c["top"]
+        zone_start = nfvg_c["time"]
     else:
-        limit_high = price - 0.15 * atr
-        limit_low = price - 0.65 * atr
-    if limit_low > limit_high:
-        limit_low, limit_high = limit_high - 0.25 * atr, limit_high
+        closed_anchors = [
+            lvl for lvl in [e20_s, vwap_s, nearest_support]
+            if lvl is not None and lvl <= candles[ref_idx]["high"] + 0.5 * atr_s
+        ]
+        if closed_anchors:
+            limit_high = max(closed_anchors) + 0.12 * atr_s
+            limit_low = min(closed_anchors) - 0.15 * atr_s
+            if limit_high - limit_low > 1.35 * atr_s:
+                limit_low = limit_high - 0.90 * atr_s
+        else:
+            ref_base = e50_s or nearest_support
+            limit_low = ref_base - 0.15 * atr_s
+            limit_high = ref_base + 0.35 * atr_s
+        zone_start = candles[max(0, ref_idx - 28)]["time"]
+    if limit_high - limit_low < 0.15 * atr_s:
+        limit_low -= 0.10 * atr_s
+        limit_high += 0.10 * atr_s
     limit_mid = (limit_low + limit_high) / 2.0
 
-    recent_low = min(candles[j]["low"] for j in range(max(0, idx - 20), idx + 1))
-    struct_sl = min(recent_low, nearest_support) - 0.50 * atr
-    risk_dist = max(1.50 * atr, min(2.80 * atr, price - struct_sl))
-    sl_price = price - risk_dist
+    recent_low = min(candles[j]["low"] for j in range(max(0, ref_idx - 20), ref_idx + 1))
+    inval_low = min(nearest_support, limit_low)
+    if recent_low < inval_low and (limit_mid - recent_low) <= 2.4 * atr_s:
+        inval_low = recent_low
+    sl_price, risk_dist = _anchor_structural_sl(
+        price=price,
+        limit_low=limit_low,
+        limit_mid=limit_mid,
+        inval_low=inval_low,
+        atr_s=atr_s,
+        sl_buf=0.45 * atr_s,
+        min_poi_dist=1.40 * atr_s,
+        max_poi_dist=2.80 * atr_s,
+        min_gap_below_zone=0.20 * atr_s,
+        fallback_low=recent_low,
+    )
 
     tp1 = price + cfg["tp1_r"] * risk_dist
     tp2 = price + cfg["tp2_r"] * risk_dist
     tp3 = price + cfg["tp3_r"] * risk_dist
-    be_trigger = price + 1.0 * risk_dist
+    be_trigger = price + cfg["tp1_r"] * risk_dist
 
     dec = sym_meta["decimals"]
     pip_size = sym_meta["pip_size"]
@@ -2374,9 +2533,10 @@ def evaluate_buy_signal(
         "limit_zone_low": round(limit_low, dec),
         "limit_zone_high": round(limit_high, dec),
         "limit_entry_mid": round(limit_mid, dec),
+        "limit_zone_start": zone_start,
         "sl": _dist_obj(sl_price, price),
         "sl_style": cfg.get("sl_style", "STRUCTURAL SL"),
-        "sl_atr_mult": round(risk_dist / max(atr, 1e-9), 2),
+        "sl_atr_mult": round(risk_dist / max(atr_s, 1e-9), 2),
         "be_trigger": _dist_obj(be_trigger, price),
         "tp1": {**_dist_obj(tp1, price), "rr": f"1:{cfg['tp1_r']}"},
         "tp2": {**_dist_obj(tp2, price), "rr": f"1:{cfg['tp2_r']}"},
@@ -2472,6 +2632,7 @@ def scan_historical_signals(
     tp1_r = cfg["tp1_r"]
     tp2_r = cfg["tp2_r"]
     tp3_r = cfg["tp3_r"]
+    w1, w2, w3 = cfg.get("tp_w", (0.5, 0.25, 0.25))
 
     n = len(candles)
     start_i = max(65, n - lookback_bars)
@@ -2558,16 +2719,16 @@ def scan_historical_signals(
             # Realized R under conservative scale-out (50% TP1, 25% TP2, 25% TP3 + BE after TP1)
             realized_r = 0.0
             if hit_tp3:
-                realized_r = 0.50 * tp1_r + 0.25 * tp2_r + 0.25 * tp3_r
+                realized_r = w1 * tp1_r + w2 * tp2_r + w3 * tp3_r
                 tp3_hits += 1
                 tp2_hits += 1
                 gross_win_r += realized_r
             elif hit_tp2:
-                realized_r = 0.50 * tp1_r + 0.25 * tp2_r
+                realized_r = w1 * tp1_r + w2 * tp2_r
                 tp2_hits += 1
                 gross_win_r += realized_r
             elif hit_tp1:
-                realized_r = 0.50 * tp1_r
+                realized_r = w1 * tp1_r
                 gross_win_r += realized_r
             elif stopped:
                 realized_r = -1.0
@@ -2698,11 +2859,514 @@ def _get_htf_list(tf: str) -> List[str]:
     return ["1d"]
 
 
+def _invert_bias(bias: str) -> str:
+    if bias == "BULLISH":
+        return "BEARISH"
+    if bias == "BEARISH":
+        return "BULLISH"
+    return "NEUTRAL"
+
+
+def _verdict_rank(code: str) -> int:
+    if code in ("strong_buy", "strong_sell"):
+        return 3
+    if code in ("buy", "sell"):
+        return 2
+    if code in ("watch", "watch_sell"):
+        return 1
+    return 0
+
+
+def _real_ind_snapshot(
+    symbol: str, candles: List[Dict[str, Any]], ind: Dict[str, Any], idx: int
+) -> Dict[str, Any]:
+    dec = SYMBOLS[symbol]["decimals"]
+    e9 = ind["ema9"][idx]
+    e20 = ind["ema20"][idx]
+    e50 = ind["ema50"][idx]
+    e200 = ind["ema200"][idx]
+    rsi = ind["rsi14"][idx]
+    sk = ind["stoch_k"][idx]
+    sd = ind["stoch_d"][idx]
+    mv = ind["macd"][idx]
+    ms = ind["macd_sig"][idx]
+    mh = ind["macd_hist"][idx]
+    atr = ind["atr14"][idx] or (candles[idx]["close"] * 0.002)
+    adx = ind["adx14"][idx]
+    bbp = ind["bb_pct"][idx]
+    vol_sma = ind["vol_sma20"][idx]
+    vr = (candles[idx]["volume"] / vol_sma) if (vol_sma and vol_sma > 0) else 1.0
+    return {
+        "ema9": round(e9, dec) if e9 is not None else None,
+        "ema20": round(e20, dec) if e20 is not None else None,
+        "ema50": round(e50, dec) if e50 is not None else None,
+        "ema200": round(e200, dec) if e200 is not None else None,
+        "vwap": round(ind["vwap"][idx], dec),
+        "rsi14": round(rsi, 1) if rsi is not None else 50.0,
+        "stoch_k": round(sk, 1) if sk is not None else None,
+        "stoch_d": round(sd, 1) if sd is not None else None,
+        "macd": round(mv, 3) if mv is not None else None,
+        "macd_sig": round(ms, 3) if ms is not None else None,
+        "macd_hist": round(mh, 3) if mh is not None else None,
+        "atr14": round(atr, dec),
+        "adx14": round(adx, 1) if adx is not None else None,
+        "bb_pct": round(bbp * 100.0, 1) if bbp is not None else None,
+        "vol_ratio": round(vr, 2),
+        "bull_div": False,
+        "pattern": "",
+    }
+
+
+def _tag_buy_eval(ev: Dict[str, Any]) -> Dict[str, Any]:
+    ev["direction"] = "BUY"
+    ev["trade_plan"]["direction"] = "BUY"
+    if "smc" in ev and ev["smc"] is not None:
+        ev["smc"]["side"] = "BUY"
+    if "fibox_v2" in ev and ev["fibox_v2"] is not None:
+        ev["fibox_v2"]["direction"] = "BUY"
+    return ev
+
+
+def _evaluate_directional_bar(
+    symbol: str,
+    tf: str,
+    mode: str,
+    direction: str,
+    idx: int,
+    tf_candles: Dict[str, List[Dict[str, Any]]],
+    tf_inds: Dict[str, Dict[str, Any]],
+    tf_candles_m: Optional[Dict[str, List[Dict[str, Any]]]],
+    tf_inds_m: Optional[Dict[str, Dict[str, Any]]],
+    m_pivot: float,
+    htf_biases: List[str],
+) -> Dict[str, Any]:
+    active_candles = tf_candles[tf]
+    active_ind = tf_inds[tf]
+    sym_meta = SYMBOLS[symbol]
+
+    buy_ev = None
+    sell_ev = None
+
+    if direction in ("both", "buy"):
+        if mode == "fibox_v2":
+            buy_ev = fibox_v2.evaluate_fibox_v2_bar(
+                symbol, sym_meta, tf_candles, tf_inds, tf, idx, get_gold_killzone
+            )
+        else:
+            buy_ev = evaluate_buy_signal(symbol, tf, active_candles, active_ind, idx, htf_biases, mode=mode)
+        _tag_buy_eval(buy_ev)
+
+    if direction in ("both", "sell") and tf_candles_m is not None and tf_inds_m is not None:
+        if mode == "fibox_v2":
+            raw_sell = fibox_v2.evaluate_fibox_v2_bar(
+                symbol, sym_meta, tf_candles_m, tf_inds_m, tf, idx, get_gold_killzone
+            )
+        else:
+            htf_biases_m = [_invert_bias(b) for b in htf_biases]
+            raw_sell = evaluate_buy_signal(
+                symbol, tf, tf_candles_m[tf], tf_inds_m[tf], idx, htf_biases_m, mode=mode
+            )
+        real_snap = _real_ind_snapshot(symbol, active_candles, active_ind, idx)
+        sell_ev = sell_mirror.unmirror_sell_eval(
+            raw_sell, m_pivot, active_candles[idx]["close"], real_snap, sym_meta
+        )
+
+    if buy_ev is not None and sell_ev is None:
+        return buy_ev
+    if sell_ev is not None and buy_ev is None:
+        return sell_ev
+
+    assert buy_ev is not None and sell_ev is not None
+    b_key = (_verdict_rank(buy_ev["verdict_code"]), buy_ev["score"])
+    s_key = (_verdict_rank(sell_ev["verdict_code"]), sell_ev["score"])
+    if s_key > b_key:
+        chosen, alt = sell_ev, buy_ev
+    else:
+        chosen, alt = buy_ev, sell_ev
+
+    chosen["alt_signal"] = {
+        "direction": alt["direction"],
+        "verdict": alt["verdict"],
+        "verdict_code": alt["verdict_code"],
+        "score": alt["score"],
+    }
+    return chosen
+
+
+def scan_directional_history(
+    symbol: str,
+    tf: str,
+    mode: str,
+    direction: str,
+    tf_candles: Dict[str, List[Dict[str, Any]]],
+    tf_inds: Dict[str, Dict[str, Any]],
+    tf_candles_m: Optional[Dict[str, List[Dict[str, Any]]]],
+    tf_inds_m: Optional[Dict[str, Dict[str, Any]]],
+    m_pivot: float,
+    htf_keys: List[str],
+    lookback_bars: int = 360,
+) -> Dict[str, Any]:
+    cfg = MODE_CONFIG.get(mode, MODE_CONFIG["smc_fvg"])
+    tp1_r, tp2_r, tp3_r = cfg["tp1_r"], cfg["tp2_r"], cfg["tp3_r"]
+    w1, w2, w3 = cfg.get("tp_w", (0.5, 0.25, 0.25))
+
+    candles = tf_candles[tf]
+    ind = tf_inds[tf]
+    n = len(candles)
+    lb = 340 if mode == "fibox_v2" else lookback_bars
+    start_i = max(65, n - lb)
+
+    if mode == "fibox_v2":
+        m5_candles = tf_candles["5m"]
+        m5_min_time = m5_candles[25]["close_time"] if len(m5_candles) > 25 else 0
+        while start_i < n - 2 and candles[start_i]["close_time"] < m5_min_time:
+            start_i += 1
+        cooldown_bars = 8 if tf in ("1m", "5m") else 6
+    else:
+        cooldown_bars = {"scalping": 6, "sniper_tight": 7, "smc_fvg": 8}.get(mode, 10)
+
+    end_i = n - 2
+    blocked_until_i = -1
+    htf_datasets = [(tf_candles[hk], tf_inds[hk]) for hk in htf_keys if hk != tf]
+
+    signals: List[Dict[str, Any]] = []
+    active_trade_full: Optional[Dict[str, Any]] = None
+    gross_win_r = 0.0
+    gross_loss_r = 0.0
+    tp2_hits = 0
+    tp3_hits = 0
+    max_r_list: List[float] = []
+
+    side_split: Dict[str, Dict[str, Any]] = {
+        "BUY": {"total": 0, "wins": 0, "losses": 0, "open": 0, "net_r": 0.0},
+        "SELL": {"total": 0, "wins": 0, "losses": 0, "open": 0, "net_r": 0.0},
+    }
+    model_split: Dict[str, Dict[str, Any]] = {
+        "CONTINUATION": {"total": 0, "wins": 0, "losses": 0, "open": 0, "net_r": 0.0},
+        "REVERSAL": {"total": 0, "wins": 0, "losses": 0, "open": 0, "net_r": 0.0},
+    }
+
+    for i in range(start_i, end_i + 1):
+        # Single Active Position Rule: never generate a new entry while a triggered trade is still running!
+        if i <= blocked_until_i:
+            continue
+        bar_close_time = candles[i]["close_time"]
+        htf_biases: List[str] = []
+        if mode != "fibox_v2":
+            for h_candles, h_ind in htf_datasets:
+                hi = _find_causal_tf_index(h_candles, bar_close_time)
+                if hi is not None and hi >= 55:
+                    htf_biases.append(summarize_tf_bias(h_candles, h_ind, hi)["bias"])
+            if not htf_biases:
+                e200 = ind["ema200"][i]
+                htf_biases = ["BULLISH" if (e200 and candles[i]["close"] > e200) else "NEUTRAL"]
+
+        ev = _evaluate_directional_bar(
+            symbol, tf, mode, direction, i,
+            tf_candles, tf_inds, tf_candles_m, tf_inds_m, m_pivot, htf_biases
+        )
+        if ev["verdict_code"] in ("buy", "strong_buy", "sell", "strong_sell"):
+            sig_dir = ev["direction"]
+            tp = ev["trade_plan"]
+            entry = tp["entry_market"]
+            sl = tp["sl"]["price"]
+            tp1 = tp["tp1"]["price"]
+            tp2 = tp["tp2"]["price"]
+            tp3 = tp["tp3"]["price"]
+            risk = max(abs(entry - sl), 1e-9)
+
+            outcome = "OPEN"
+            hit_tp1 = False
+            hit_tp2 = False
+            hit_tp3 = False
+            stopped = False
+            max_r = 0.0
+            active_sl = sl
+            close_idx: Optional[int] = None
+
+            for j in range(i + 1, n):
+                lo = candles[j]["low"]
+                hi = candles[j]["high"]
+                if sig_dir == "BUY":
+                    bar_r = (hi - entry) / risk
+                    if bar_r > max_r:
+                        max_r = bar_r
+                    if lo <= active_sl:
+                        outcome = "TP3" if hit_tp3 else ("TP2" if hit_tp2 else ("TP1" if hit_tp1 else "SL"))
+                        if not hit_tp1:
+                            stopped = True
+                        close_idx = j
+                        break
+                    if hi >= tp1:
+                        hit_tp1 = True
+                        active_sl = entry
+                    if hi >= tp2:
+                        hit_tp2 = True
+                    if hi >= tp3:
+                        hit_tp3 = True
+                        outcome = "TP3"
+                        close_idx = j
+                        break
+                else:
+                    bar_r = (entry - lo) / risk
+                    if bar_r > max_r:
+                        max_r = bar_r
+                    if hi >= active_sl:
+                        outcome = "TP3" if hit_tp3 else ("TP2" if hit_tp2 else ("TP1" if hit_tp1 else "SL"))
+                        if not hit_tp1:
+                            stopped = True
+                        close_idx = j
+                        break
+                    if lo <= tp1:
+                        hit_tp1 = True
+                        active_sl = entry
+                    if lo <= tp2:
+                        hit_tp2 = True
+                    if lo <= tp3:
+                        hit_tp3 = True
+                        outcome = "TP3"
+                        close_idx = j
+                        break
+
+            # Lock out overlapping signals until this triggered position actually closes!
+            if close_idx is not None:
+                blocked_until_i = max(close_idx, i + cooldown_bars - 1)
+            else:
+                blocked_until_i = n
+
+            if outcome == "OPEN":
+                if hit_tp2:
+                    outcome = "TP2+"
+                elif hit_tp1:
+                    outcome = "TP1+"
+
+            realized_r = 0.0
+            if hit_tp3:
+                realized_r = w1 * tp1_r + w2 * tp2_r + w3 * tp3_r
+                tp3_hits += 1
+                tp2_hits += 1
+                gross_win_r += realized_r
+            elif hit_tp2:
+                realized_r = w1 * tp1_r + w2 * tp2_r
+                tp2_hits += 1
+                gross_win_r += realized_r
+            elif hit_tp1:
+                realized_r = w1 * tp1_r
+                gross_win_r += realized_r
+            elif stopped:
+                realized_r = -1.0
+                gross_loss_r += 1.0
+
+            sp = side_split[sig_dir]
+            sp["total"] += 1
+            if hit_tp1:
+                sp["wins"] += 1
+            elif stopped:
+                sp["losses"] += 1
+            else:
+                sp["open"] += 1
+            sp["net_r"] = round(sp["net_r"] + realized_r, 2)
+
+            verdict_lbl = ev["verdict"]
+            pat_lbl = ev["indicators"].get("pattern", "")
+            model_name = None
+            if mode == "fibox_v2" and ev.get("fibox_v2"):
+                model_name = ev["fibox_v2"]["model"]
+                verdict_lbl = f"{'CONT' if model_name == 'CONTINUATION' else 'REV'} {sig_dir}"
+                pat_lbl = f"[{model_name[:4]}] {ev['checklist'][2]['detail'].replace('LULUS — ', '')[:36]}"
+                if model_name in model_split:
+                    ms = model_split[model_name]
+                    ms["total"] += 1
+                    if hit_tp1:
+                        ms["wins"] += 1
+                    elif stopped:
+                        ms["losses"] += 1
+                    else:
+                        ms["open"] += 1
+                    ms["net_r"] = round(ms["net_r"] + realized_r, 2)
+
+            max_r_list.append(max_r)
+            sig_record = {
+                "index": i,
+                "time": candles[i]["time"],
+                "direction": sig_dir,
+                "verdict": verdict_lbl,
+                "verdict_code": ev["verdict_code"],
+                "model": model_name,
+                "score": ev["score"],
+                "entry": entry,
+                "sl": sl,
+                "tp1": tp1,
+                "tp2": tp2,
+                "tp3": tp3,
+                "pattern": pat_lbl,
+                "rsi": ev["indicators"]["rsi14"],
+                "outcome": outcome,
+                "max_r": round(max_r, 2),
+                "realized_r": round(realized_r, 2),
+                "hit_tp1": hit_tp1,
+                "hit_tp2": hit_tp2,
+                "stopped": stopped,
+            }
+            signals.append(sig_record)
+
+            if close_idx is None:
+                live_px = candles[-1]["close"]
+                flt_r = ((live_px - entry) / risk) if sig_dir == "BUY" else ((entry - live_px) / risk)
+                active_trade_full = {
+                    "record": sig_record,
+                    "eval": ev,
+                    "floating_r": round(flt_r, 2),
+                    "live_price": live_px,
+                    "hit_tp1": hit_tp1,
+                    "hit_tp2": hit_tp2,
+                    "outcome": outcome,
+                    "max_r": round(max_r, 2),
+                }
+
+    total = len(signals)
+    wins_tp1 = sum(1 for s in signals if s["hit_tp1"])
+    losses = sum(1 for s in signals if s["outcome"] == "SL")
+    open_cnt = sum(1 for s in signals if s["outcome"] == "OPEN")
+    decided = wins_tp1 + losses
+    win_rate = round((wins_tp1 / decided) * 100.0, 1) if decided > 0 else None
+    net_r = round(gross_win_r - gross_loss_r, 2)
+    profit_factor: Any = (
+        round(gross_win_r / gross_loss_r, 2)
+        if gross_loss_r > 0
+        else (99.0 if gross_win_r > 0 else None)
+    )
+
+    for skey in ("BUY", "SELL"):
+        dm = side_split[skey]["wins"] + side_split[skey]["losses"]
+        side_split[skey]["win_rate"] = round((side_split[skey]["wins"] / dm) * 100.0, 1) if dm > 0 else None
+
+    stats: Dict[str, Any] = {
+        "total_trades": total,
+        "closed_trades": decided,
+        "total": total,
+        "hit_tp1": wins_tp1,
+        "hit_tp2": tp2_hits,
+        "hit_tp3": tp3_hits,
+        "stopped": losses,
+        "open": open_cnt,
+        "win_rate_tp1": win_rate,
+        "net_r": net_r,
+        "profit_factor": profit_factor,
+        "avg_max_r": round(sum(max_r_list) / len(max_r_list), 2) if max_r_list else None,
+        "best_r": round(max(max_r_list), 2) if max_r_list else None,
+        "window_bars": max(0, end_i - start_i + 1),
+        "side_split": side_split,
+    }
+
+    if mode == "fibox_v2":
+        for mkey in ("CONTINUATION", "REVERSAL"):
+            dm = model_split[mkey]["wins"] + model_split[mkey]["losses"]
+            model_split[mkey]["win_rate"] = round((model_split[mkey]["wins"] / dm) * 100.0, 1) if dm > 0 else None
+        h1_now = fibox_v2.analyze_h1_map(tf_candles["1h"], tf_inds["1h"], len(tf_candles["1h"]) - 1, candles[-1]["close"])
+        stats["model_split"] = model_split
+        stats["false_breakout_rate"] = h1_now["false_breakout_rate"]
+
+    return {
+        "signals": list(reversed(signals[-35:])),
+        "chart_markers": signals[-40:],
+        "stats": stats,
+        "_active_trade_full": active_trade_full,
+    }
+
+
+def _lock_live_signal_to_active_trade(
+    live_eval: Dict[str, Any],
+    active_full: Dict[str, Any],
+    sym_meta: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Freeze Entry, Limit Zone, SL, and TP1-TP3 to the currently running triggered trade
+    so the dashboard NEVER moves SL or re-generates overlapping signals until exit!
+    """
+    rec = active_full["record"]
+    orig_ev = active_full["eval"]
+    sig_dir = rec["direction"]
+    dec = sym_meta["decimals"]
+    flt_r = active_full["floating_r"]
+    hit_tp1 = active_full["hit_tp1"]
+    hit_tp2 = active_full["hit_tp2"]
+
+    if hit_tp2:
+        verdict = f"ACTIVE {sig_dir} • TP2✓"
+    elif hit_tp1:
+        verdict = f"ACTIVE {sig_dir} • TP1✓"
+    else:
+        verdict = f"ACTIVE {sig_dir}"
+    verdict_code = "active_sell" if sig_dir == "SELL" else "active_buy"
+
+    # Format trigger time in WIB (UTC+7)
+    wib_dt = datetime.datetime.fromtimestamp(rec["time"] + 7 * 3600, tz=datetime.timezone.utc)
+    trig_wib = wib_dt.strftime("%d %b %H:%M WIB")
+    flt_sign = "+" if flt_r >= 0 else ""
+
+    if hit_tp1:
+        status_note = f"TP1 tercapai ✓ (sarankan geser SL ke BE ${rec['entry']:,.{dec}f})"
+    else:
+        status_note = f"SL tetap terkunci di ${rec['sl']:,.{dec}f}"
+
+    verdict_hint = (
+        f"🔒 Posisi {sig_dir} aktif sejak {trig_wib} @ ${rec['entry']:,.{dec}f} "
+        f"(Floating {flt_sign}{flt_r:.2f}R) — {status_note}. "
+        f"Tidak generate signal baru sampai posisi selesai (SL / BE / TP3)."
+    )
+
+    locked_tp = dict(orig_ev["trade_plan"])
+    locked_tp["locked"] = True
+    locked_tp["triggered_at"] = rec["time"]
+    locked_tp["triggered_wib"] = trig_wib
+
+    out = {
+        "direction": sig_dir,
+        "locked_active": True,
+        "score": rec["score"],
+        "verdict": verdict,
+        "verdict_code": verdict_code,
+        "verdict_hint": verdict_hint,
+        "guard_reasons": [],
+        "checklist": orig_ev["checklist"],
+        "trade_plan": locked_tp,
+        # Keep live indicators for real-time OHLC/RSI header, while preserving triggered pattern name
+        "indicators": {
+            **live_eval["indicators"],
+            "pattern": rec["pattern"],
+        },
+        "smc": orig_ev.get("smc"),
+        "active_trade": {
+            "time": rec["time"],
+            "time_wib": trig_wib,
+            "direction": sig_dir,
+            "orig_verdict": rec["verdict"],
+            "score": rec["score"],
+            "entry": rec["entry"],
+            "sl": rec["sl"],
+            "tp1": rec["tp1"],
+            "tp2": rec["tp2"],
+            "tp3": rec["tp3"],
+            "outcome": active_full["outcome"],
+            "hit_tp1": hit_tp1,
+            "hit_tp2": hit_tp2,
+            "floating_r": flt_r,
+            "max_r": active_full["max_r"],
+            "live_price": round(active_full["live_price"], dec),
+        },
+    }
+    if orig_ev.get("fibox_v2"):
+        out["fibox_v2"] = orig_ev["fibox_v2"]
+    return out
+
+
 def analyze_symbol(
     symbol: str,
     tf: str = "15m",
     mode: str = "smc_fvg",
     include_chart: bool = False,
+    direction: str = "both",
 ) -> Dict[str, Any]:
     if symbol not in SYMBOLS:
         raise ValueError(f"Unknown symbol: {symbol}")
@@ -2710,6 +3374,8 @@ def analyze_symbol(
         tf = "15m"
     if mode not in MODE_CONFIG:
         mode = "smc_fvg"
+    if direction not in ("both", "buy", "sell"):
+        direction = "both"
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=9) as pool:
         tf_futures = {t: pool.submit(fetch_klines, symbol, t, 500) for t in ALL_FETCH_TFS}
@@ -2730,57 +3396,61 @@ def analyze_symbol(
         for t in ALL_FETCH_TFS
     }
 
+    # Build exact mirrored dataset when SELL evaluation is requested
+    m_pivot = 0.0
+    tf_candles_m = None
+    tf_inds_m = None
+    if direction in ("both", "sell"):
+        m_pivot = sell_mirror.compute_mirror_pivot(tf_candles)
+        tf_candles_m = {t: sell_mirror.mirror_candles(tf_candles[t], m_pivot) for t in ALL_FETCH_TFS}
+        tf_inds_m = {t: compute_indicators(tf_candles_m[t]) for t in ALL_FETCH_TFS}
+
     active_candles = tf_candles[tf]
     active_ind = tf_inds[tf]
     htf_keys = _get_htf_list(tf)
     htf_biases = [mtf_matrix[hk]["bias"] for hk in htf_keys]
 
-    if mode == "fibox_v2":
-        live_eval = fibox_v2.evaluate_fibox_v2_bar(
-            symbol=symbol,
-            sym_meta=SYMBOLS[symbol],
-            tf_candles=tf_candles,
-            tf_inds=tf_inds,
-            active_tf=tf,
-            active_idx=len(active_candles) - 1,
-            gold_killzone_fn=get_gold_killzone,
-        )
-        history = fibox_v2.scan_fibox_v2_history(
-            symbol=symbol,
-            sym_meta=SYMBOLS[symbol],
-            tf_candles=tf_candles,
-            tf_inds=tf_inds,
-            active_tf=tf,
-            gold_killzone_fn=get_gold_killzone,
-            lookback_bars=340,
-        )
-    else:
-        live_eval = evaluate_buy_signal(
-            symbol=symbol,
-            tf=tf,
-            candles=active_candles,
-            ind=active_ind,
-            idx=len(active_candles) - 1,
-            htf_biases=htf_biases,
-            mode=mode,
-        )
+    live_eval = _evaluate_directional_bar(
+        symbol=symbol,
+        tf=tf,
+        mode=mode,
+        direction=direction,
+        idx=len(active_candles) - 1,
+        tf_candles=tf_candles,
+        tf_inds=tf_inds,
+        tf_candles_m=tf_candles_m,
+        tf_inds_m=tf_inds_m,
+        m_pivot=m_pivot,
+        htf_biases=htf_biases,
+    )
 
-        htf_datasets = [(tf_candles[hk], tf_inds[hk]) for hk in htf_keys if hk != tf]
-        history = scan_historical_signals(
-            symbol=symbol,
-            tf=tf,
-            candles=active_candles,
-            ind=active_ind,
-            htf_datasets=htf_datasets,
-            mode=mode,
-            lookback_bars=360,
-        )
+    history = scan_directional_history(
+        symbol=symbol,
+        tf=tf,
+        mode=mode,
+        direction=direction,
+        tf_candles=tf_candles,
+        tf_inds=tf_inds,
+        tf_candles_m=tf_candles_m,
+        tf_inds_m=tf_inds_m,
+        m_pivot=m_pivot,
+        htf_keys=htf_keys,
+        lookback_bars=360,
+    )
+
+    active_full = history.pop("_active_trade_full", None)
+    if active_full is not None:
+        live_eval = _lock_live_signal_to_active_trade(live_eval, active_full, SYMBOLS[symbol])
+        history["active_trade"] = live_eval["active_trade"]
+    else:
+        history["active_trade"] = None
 
     payload: Dict[str, Any] = {
         "symbol": SYMBOLS[symbol],
         "tf": tf,
         "tf_label": TF_LABELS[tf],
         "mode": mode,
+        "direction": direction,
         "ticker": ticker,
         "spot_ref": spot_ref,
         "mtf": [mtf_matrix[t] for t in ALL_FETCH_TFS],
@@ -2841,14 +3511,16 @@ def analyze_symbol(
 
 
 def get_full_dashboard_data(
-    active_symbol: str = "BTCUSD", tf: str = "15m", mode: str = "smc_fvg"
+    active_symbol: str = "BTCUSD", tf: str = "15m", mode: str = "smc_fvg", direction: str = "both"
 ) -> Dict[str, Any]:
     if active_symbol not in SYMBOLS:
         active_symbol = "BTCUSD"
+    if direction not in ("both", "buy", "sell"):
+        direction = "both"
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        f_btc = pool.submit(analyze_symbol, "BTCUSD", tf, mode, active_symbol == "BTCUSD")
-        f_xau = pool.submit(analyze_symbol, "XAUUSD", tf, mode, active_symbol == "XAUUSD")
+        f_btc = pool.submit(analyze_symbol, "BTCUSD", tf, mode, active_symbol == "BTCUSD", direction)
+        f_xau = pool.submit(analyze_symbol, "XAUUSD", tf, mode, active_symbol == "XAUUSD", direction)
         btc = f_btc.result()
         xau = f_xau.result()
 
@@ -2856,6 +3528,7 @@ def get_full_dashboard_data(
         "active_symbol": active_symbol,
         "tf": tf,
         "mode": mode,
+        "direction": direction,
         "modes": MODE_CONFIG,
         "sessions": get_market_sessions(),
         "assets": {

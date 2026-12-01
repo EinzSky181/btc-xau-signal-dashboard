@@ -17,6 +17,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+# Optimized partial-TP recipe (R multiples) & position split
+FIBO_TP = (0.6, 1.2, 2.4)
+FIBO_W = (0.4, 0.3, 0.3)
+
 
 # ---------------------------------------------------------------------------
 # Causal Helpers
@@ -748,13 +752,35 @@ def evaluate_fibox_v2_bar(
     g7_pass, g7_detail = check_m1_timing(m1_candles, ref_time, g6_pass, inv_low, m5_candles[m5_idx])
 
     # Gate 8: Risiko & Target Reward >= 1.5R (Page 9)
-    # SL strictly outside invalidation (HL for Continuation, Sweep Extreme for Reversal) + buffer
-    sl_buf = 0.25 * atr5
-    raw_risk = price - (inv_low - sl_buf)
-    min_sl = max(0.65 * atr5, 1.00 if is_gold else price * 0.0008)
-    max_sl = max(2.20 * atr5, 1.80 * atr_active)
-    risk_dist = max(min_sl, min(max_sl, raw_risk))
-    sl_price = price - risk_dist
+    # Fixed Structural SL strictly outside invalidation (HL for Continuation, Sweep Extreme for Reversal) + buffer
+    # Anchored to closed-bar ATR & POI mid so SL NEVER floats upward when live price rises!
+    is_live_active = (active_idx == len(tf_candles[active_tf]) - 1)
+    atr5_ref_idx = max(0, m5_idx - 1) if (is_live_active and active_tf == "5m") else m5_idx
+    atr_a_ref_idx = max(0, active_idx - 1) if is_live_active else active_idx
+    atr5_s = m5_ind["atr14"][atr5_ref_idx] or atr5
+    atr_s = tf_inds[active_tf]["atr14"][atr_a_ref_idx] or atr_active
+
+    if poi_low > poi_high:
+        poi_low, poi_high = poi_high, poi_low
+    limit_mid = (poi_low + poi_high) / 2.0
+    zone_start = (
+        active_m5_fvgs[0]["time"]
+        if active_m5_fvgs
+        else tf_candles[active_tf][max(0, atr_a_ref_idx - 35)]["time"]
+    )
+
+    sl_buf = 0.25 * atr5_s
+    raw_sl = min(inv_low, poi_low) - sl_buf
+    min_sl = max(0.65 * atr5_s, 1.00 if is_gold else limit_mid * 0.0008)
+    max_sl = max(2.20 * atr5_s, 1.80 * atr_s)
+    poi_dist = max(min_sl, min(max_sl, limit_mid - raw_sl))
+    sl_price = min(limit_mid - poi_dist, poi_low - 0.15 * atr5_s)
+    if sl_price >= price - 0.10 * atr5_s:
+        recent_m5_low = min(m5_candles[j]["low"] for j in range(max(0, atr5_ref_idx - 8), atr5_ref_idx + 1))
+        sl_price = min(recent_m5_low, price) - max(sl_buf, min_sl * 0.5)
+        if price - sl_price < min_sl:
+            sl_price = price - min_sl
+    risk_dist = max(price - sl_price, min_sl)
 
     # Logical target = next H1/M30 external liquidity (BSL) minus spread/slippage cost
     cost_est = 0.70 if is_gold else 15.0
@@ -816,11 +842,11 @@ def evaluate_fibox_v2_bar(
         for g in gates
     ]
 
-    # Trade Plan (TP1 = 1:1.5R minimum V2, TP2 = 1:2.5R, TP3 = 1:4.0R)
-    tp1 = price + 1.5 * risk_dist
-    tp2 = price + 2.5 * risk_dist
-    tp3 = max(price + 4.0 * risk_dist, h1_target)
-    be_trigger = price + 1.0 * risk_dist
+    # Trade Plan (Partial TP recipe FIBO_TP, SL -> BE after TP1)
+    tp1 = price + FIBO_TP[0] * risk_dist
+    tp2 = price + FIBO_TP[1] * risk_dist
+    tp3 = price + FIBO_TP[2] * risk_dist
+    be_trigger = tp1
 
     if poi_low > poi_high:
         poi_low, poi_high = poi_high, poi_low
@@ -840,13 +866,14 @@ def evaluate_fibox_v2_bar(
         "limit_zone_low": round(poi_low, dec),
         "limit_zone_high": round(poi_high, dec),
         "limit_entry_mid": round(limit_mid, dec),
+        "limit_zone_start": zone_start,
         "sl": _dist_obj(sl_price, price),
         "sl_style": f"V2 {chosen_model[:4]} SL",
-        "sl_atr_mult": round(risk_dist / max(atr_active, 1e-9), 2),
+        "sl_atr_mult": round(risk_dist / max(atr_s, 1e-9), 2),
         "be_trigger": _dist_obj(be_trigger, price),
-        "tp1": {**_dist_obj(tp1, price), "rr": "1:1.5"},
-        "tp2": {**_dist_obj(tp2, price), "rr": "1:2.5"},
-        "tp3": {**_dist_obj(tp3, price), "rr": f"1:{round((tp3 - price) / max(risk_dist, 1e-9), 1)}"},
+        "tp1": {**_dist_obj(tp1, price), "rr": f"1:{FIBO_TP[0]}"},
+        "tp2": {**_dist_obj(tp2, price), "rr": f"1:{FIBO_TP[1]}"},
+        "tp3": {**_dist_obj(tp3, price), "rr": f"1:{FIBO_TP[2]}"},
         "atr": round(atr_active, dec),
         "nearest_support": round(inv_low, dec),
         "nearest_resistance": round(h1_target, dec),
@@ -1021,7 +1048,7 @@ def scan_fibox_v2_history(
                     break
                 if hi >= tp1:
                     hit_tp1 = True
-                    active_sl = entry  # Move runner SL to Breakeven after TP1 (1:1.5R)
+                    active_sl = entry  # Move runner SL to Breakeven after TP1 (1:1.0R)
                 if hi >= tp2:
                     hit_tp2 = True
                 if hi >= tp3:
@@ -1037,16 +1064,16 @@ def scan_fibox_v2_history(
 
             realized_r = 0.0
             if hit_tp3:
-                realized_r = 0.50 * 1.5 + 0.25 * 2.5 + 0.25 * 4.0
+                realized_r = FIBO_W[0] * FIBO_TP[0] + FIBO_W[1] * FIBO_TP[1] + FIBO_W[2] * FIBO_TP[2]
                 tp3_hits += 1
                 tp2_hits += 1
                 gross_win_r += realized_r
             elif hit_tp2:
-                realized_r = 0.50 * 1.5 + 0.25 * 2.5
+                realized_r = FIBO_W[0] * FIBO_TP[0] + FIBO_W[1] * FIBO_TP[1]
                 tp2_hits += 1
                 gross_win_r += realized_r
             elif hit_tp1:
-                realized_r = 0.50 * 1.5
+                realized_r = FIBO_W[0] * FIBO_TP[0]
                 gross_win_r += realized_r
             elif stopped:
                 realized_r = -1.0
