@@ -36,130 +36,111 @@ SYMBOLS = {
         "id": "BTCUSD",
         "name": "Bitcoin / US Dollar",
         "short": "BTC/USD",
-        "badge": "CRYPTO",
+        "badge": "IC MARKETS",
+        "tv_symbol": "ICMARKETS:BTCUSD",
         "decimals": 2,
         "pip_size": 1.0,        # $1 move display
         "pip_unit": "USD",
         "contract_size": 1.0,   # 1 BTC per unit
-        "primary_feed": "Binance Spot (BTCUSDT)",
+        "primary_feed": "TradingView IC Markets (BTCUSD) • Live Engine",
     },
     "XAUUSD": {
         "id": "XAUUSD",
         "name": "Gold Spot / US Dollar",
         "short": "XAU/USD",
-        "badge": "METAL",
+        "badge": "IC MARKETS",
+        "tv_symbol": "ICMARKETS:XAUUSD",
         "decimals": 2,
-        "pip_size": 0.1,        # 1 pip = $0.10 ($1.00 = 10 pips)
+        "pip_size": 0.1,        # 1 pip = $0.10 (3650 -> 3653 = 30 pips)
         "pip_unit": "pips",
         "contract_size": 100.0, # 1.00 Standard Lot = 100 troy oz
-        "primary_feed": "Binance Gold Perp (XAUUSDT) + Swissquote Spot Ref",
+        "primary_feed": "TradingView IC Markets (XAUUSD) • Spot-Aligned Engine",
     },
 }
 
 MODE_CONFIG = {
     "fibox_v2": {
         "label": "FiboX$SMC V2",
-        "desc": "FO PHYSICS V2 Anti-Fakeout (H1→M30→M5→M1): 8 Gerbang Wajib (1 gagal = NO TRADE), Fibo V2 (0.382–0.786), Continuation & Reversal terpisah, min 1.5R",
+        "desc": "FO PHYSICS V2 Anti-Fakeout (H1→M30→M5→M1): 8 Gerbang Wajib (1 gagal = NO TRADE), Fibo V2 (0.382–0.786), Fixed TP 1:2",
         "strong_buy": 100,
         "buy_entry": 100,
         "watch": 75,
         "require_htf_non_bearish": False,
         "require_uptrend": False,
         "max_rsi": 75.0,
-        "tp1_r": 0.6,
-        "tp2_r": 1.2,
-        "tp3_r": 2.4,
-        "tp_w": (0.4, 0.3, 0.3),
+        "tp_r": 2.0,
         "sl_style": "V2 INVALIDATION SL",
     },
     "smc_fvg": {
         "label": "SMC / FVG",
-        "desc": "Smart Money Concepts: HTF Orderflow + Bullish BOS/CHoCH + Fresh FVG/OB Mitigation + SSL Sweep (Gold Killzone tuned)",
+        "desc": "Smart Money Concepts: HTF Orderflow + BOS/CHoCH + Fresh FVG/OB Mitigation + Liquidity Sweep (Fixed TP 1:2)",
         "strong_buy": 80,
         "buy_entry": 70,
         "watch": 52,
         "require_htf_non_bearish": False,
         "require_uptrend": False,
         "max_rsi": 68.0,
-        "tp1_r": 1.0,
-        "tp2_r": 1.5,
-        "tp3_r": 2.4,
-        "tp_w": (0.5, 0.25, 0.25),
+        "tp_r": 2.0,
         "sl_style": "STRUCTURAL SL",
     },
     "scalping": {
         "label": "Scalping",
-        "desc": "Fast intraday EMA 9/21 + VWAP pullback bounce + Killzone momentum (TP1 1:1.0 cepat)",
+        "desc": "Fast intraday EMA 9/21 + VWAP pullback bounce + Killzone momentum (Fixed TP 1:2)",
         "strong_buy": 78,
         "buy_entry": 68,
         "watch": 52,
         "require_htf_non_bearish": False,
         "require_uptrend": False,
         "max_rsi": 67.0,
-        "tp1_r": 1.0,
-        "tp2_r": 1.5,
-        "tp3_r": 2.4,
-        "tp_w": (0.5, 0.25, 0.25),
+        "tp_r": 2.0,
         "sl_style": "SCALP SL",
     },
     "sniper_tight": {
         "label": "Sniper Tight SL",
-        "desc": "Precision SSL Sweep / FVG / OB / VWAP-EMA50 wick rejection dengan Tight SL (0.58–1.15x ATR) & R:R 1:1.5–1:5.0",
+        "desc": "Precision Liquidity Sweep / FVG / OB / VWAP-EMA50 wick rejection dengan Tight SL (Fixed TP 1:2)",
         "strong_buy": 78,
         "buy_entry": 66,
         "watch": 50,
         "require_htf_non_bearish": False,
         "require_uptrend": False,
         "max_rsi": 65.0,
-        "tp1_r": 0.5,
-        "tp2_r": 1.5,
-        "tp3_r": 3.5,
-        "tp_w": (0.34, 0.33, 0.33),
+        "tp_r": 2.0,
         "sl_style": "TIGHT SL",
     },
     "conservative": {
         "label": "Conservative",
-        "desc": "Strict HTF + LTF uptrend pullback, high confluence (>= 78)",
+        "desc": "Strict HTF + LTF trend pullback, high confluence (>= 78, Fixed TP 1:2)",
         "strong_buy": 85,
         "buy_entry": 78,
         "watch": 60,
         "require_htf_non_bearish": True,
         "require_uptrend": True,
         "max_rsi": 65.0,
-        "tp1_r": 1.0,
-        "tp2_r": 1.5,
-        "tp3_r": 2.4,
-        "tp_w": (0.5, 0.25, 0.25),
+        "tp_r": 2.0,
         "sl_style": "STRUCTURAL SL",
     },
     "balanced": {
         "label": "Balanced",
-        "desc": "Trend pullback + momentum & ADX confirmation (>= 70)",
+        "desc": "Trend pullback + momentum & ADX confirmation (>= 70, Fixed TP 1:2)",
         "strong_buy": 80,
         "buy_entry": 70,
         "watch": 54,
         "require_htf_non_bearish": False,
         "require_uptrend": True,
         "max_rsi": 69.0,
-        "tp1_r": 1.0,
-        "tp2_r": 1.5,
-        "tp3_r": 2.4,
-        "tp_w": (0.5, 0.25, 0.25),
+        "tp_r": 2.0,
         "sl_style": "STRUCTURAL SL",
     },
     "aggressive": {
         "label": "Aggressive",
-        "desc": "Includes oversold support bounce & divergence reversal (>= 62)",
+        "desc": "Includes oversold/overbought POI bounce & divergence reversal (>= 62, Fixed TP 1:2)",
         "strong_buy": 76,
         "buy_entry": 62,
         "watch": 48,
         "require_htf_non_bearish": False,
         "require_uptrend": False,
         "max_rsi": 72.0,
-        "tp1_r": 1.0,
-        "tp2_r": 1.5,
-        "tp3_r": 2.4,
-        "tp_w": (0.5, 0.25, 0.25),
+        "tp_r": 2.0,
         "sl_style": "STRUCTURAL SL",
     },
 }
@@ -1021,7 +1002,7 @@ def detect_bullish_rsi_divergence(
 
 
 # ---------------------------------------------------------------------------
-# Fixed Structural SL Helper (SL stays anchored when live price moves!)
+# Fixed Structural SL & Fixed 1:2 TP Helper (NEVER floats with live price!)
 # ---------------------------------------------------------------------------
 
 def _anchor_structural_sl(
@@ -1035,11 +1016,17 @@ def _anchor_structural_sl(
     max_poi_dist: float,
     min_gap_below_zone: float,
     fallback_low: float,
-) -> Tuple[float, float]:
+    is_triggered: bool = False,
+    tp_r: float = 2.0,
+) -> Tuple[float, float, float, float]:
     """
-    Anchor SL strictly to structural invalidation below the Limit Zone POI
-    (clamped relative to fixed `limit_mid`, NEVER relative to live ticking `price`).
-    Only re-anchors below `price` if price breaks downward through the invalidation.
+    Anchor Entry strictly to the Buy/Sell Limit Zone (`limit_mid`), SL strictly
+    to structural invalidation below the Limit Zone, and single fixed 1:2 TP
+    from `limit_mid` (NEVER market order!).
+    Guarantees:
+      - Entry, SL, and TP (1:2) are 100% FIXED to the Limit Zone & structure.
+      - abs(entry_ref - sl_price) == risk_dist exactly (pure 1:2.0 R:R!).
+    Returns (sl_price, entry_ref, risk_dist, tp_price).
     """
     raw_sl = min(inval_low, limit_low) - sl_buf
     poi_dist = max(min_poi_dist, min(max_poi_dist, limit_mid - raw_sl))
@@ -1050,8 +1037,14 @@ def _anchor_structural_sl(
         if price - sl_price < min_poi_dist:
             sl_price = price - min_poi_dist
 
-    market_risk = max(price - sl_price, min_poi_dist)
-    return sl_price, market_risk
+    # Always anchor Entry to Limit Zone midpoint (no market order!)
+    entry_ref = limit_mid
+    if entry_ref - sl_price < min_poi_dist:
+        sl_price = entry_ref - min_poi_dist
+
+    risk_dist = max(entry_ref - sl_price, 1e-9)
+    tp_price = entry_ref + tp_r * risk_dist
+    return sl_price, entry_ref, risk_dist, tp_price
 
 
 # ---------------------------------------------------------------------------
@@ -1393,7 +1386,8 @@ def evaluate_smc_fvg_signal(
         (1.00 if tf == "1m" else 1.40) if is_gold else 0.0,
     )
     max_poi_sl = (1.95 if (is_gold and tf in ("1m", "5m", "15m")) else 2.60) * atr_s
-    sl_price, risk_dist = _anchor_structural_sl(
+    is_triggered = verdict_code in ("buy", "strong_buy")
+    sl_price, entry_ref, risk_dist, tp_price = _anchor_structural_sl(
         price=price,
         limit_low=limit_low,
         limit_mid=limit_mid,
@@ -1404,16 +1398,13 @@ def evaluate_smc_fvg_signal(
         max_poi_dist=max_poi_sl,
         min_gap_below_zone=0.15 * atr_s,
         fallback_low=recent_low,
+        is_triggered=is_triggered,
+        tp_r=cfg["tp_r"],
     )
 
-    tp1 = price + cfg["tp1_r"] * risk_dist
-    tp2 = price + cfg["tp2_r"] * risk_dist
-    tp3 = price + cfg["tp3_r"] * risk_dist
-    be_trigger = price + cfg["tp1_r"] * risk_dist
-
-    def _dist_obj(target: float, entry_ref: float) -> Dict[str, Any]:
-        diff = abs(target - entry_ref)
-        pct = (diff / entry_ref) * 100.0 if entry_ref > 0 else 0.0
+    def _dist_obj(target: float, ref: float) -> Dict[str, Any]:
+        diff = abs(target - ref)
+        pct = (diff / ref) * 100.0 if ref > 0 else 0.0
         pips = diff / pip_size
         return {
             "price": round(target, dec),
@@ -1424,24 +1415,25 @@ def evaluate_smc_fvg_signal(
 
     nearest_support = round(poi_low, dec)
     nearest_resistance = round(smc["bsl_target"], dec)
+    tp_obj = {**_dist_obj(tp_price, entry_ref), "rr": "1:2"}
 
     trade_plan = {
         "entry_market": round(price, dec),
+        "entry_ref": round(entry_ref, dec),
+        "tp_ref": "TRIGGERED ENTRY" if is_triggered else "ENTRY ZONE",
         "limit_zone_low": round(limit_low, dec),
         "limit_zone_high": round(limit_high, dec),
         "limit_entry_mid": round(limit_mid, dec),
         "limit_zone_start": zone_start,
-        "sl": _dist_obj(sl_price, price),
+        "sl": _dist_obj(sl_price, entry_ref),
         "sl_style": cfg["sl_style"],
         "sl_atr_mult": round(risk_dist / max(atr_s, 1e-9), 2),
-        "be_trigger": _dist_obj(be_trigger, price),
-        "tp1": {**_dist_obj(tp1, price), "rr": f"1:{cfg['tp1_r']}"},
-        "tp2": {**_dist_obj(tp2, price), "rr": f"1:{cfg['tp2_r']}"},
-        "tp3": {**_dist_obj(tp3, price), "rr": f"1:{cfg['tp3_r']}"},
+        "tp": tp_obj,
+        "tp1": tp_obj,
         "atr": round(atr, dec),
         "nearest_support": nearest_support,
         "nearest_resistance": nearest_resistance,
-        "risk_to_resistance_rr": round(max(0.0, (smc["bsl_target"] - price) / risk_dist), 2),
+        "risk_to_resistance_rr": round(max(0.0, (smc["bsl_target"] - entry_ref) / risk_dist), 2),
     }
 
     smc_summary = {
@@ -1748,10 +1740,10 @@ def evaluate_scalping_signal(
 
     if not blocked_buy and total_score >= cfg["strong_buy"]:
         verdict, verdict_code = "STRONG BUY", "strong_buy"
-        verdict_hint = "Scalp A+! Pantulan EMA9/21 + VWAP solid. Ambil TP1 cepat (1:1.0) lalu geser SL ke BE."
+        verdict_hint = "Scalp A+! Pantulan EMA9/21 + VWAP solid. Target TP tetap 1:2."
     elif not blocked_buy and total_score >= cfg["buy_entry"]:
         verdict, verdict_code = "BUY ENTRY", "buy"
-        verdict_hint = "Setup Scalping valid! Eksekusi cepat & disiplin TP1 (1:1.0) / SL ketat."
+        verdict_hint = "Setup Scalping valid! Disiplin SL tetap & target TP 1:2."
     elif total_score >= cfg["watch"]:
         verdict, verdict_code = "WATCH / PULLBACK", "watch"
         verdict_hint = (
@@ -1794,7 +1786,8 @@ def evaluate_scalping_signal(
         if (closed_swings and (limit_mid - max(closed_swings[-3:])) <= 1.8 * atr_s)
         else micro_low
     )
-    sl_price, risk_dist = _anchor_structural_sl(
+    is_triggered = verdict_code in ("buy", "strong_buy")
+    sl_price, entry_ref, risk_dist, tp_price = _anchor_structural_sl(
         price=price,
         limit_low=limit_low,
         limit_mid=limit_mid,
@@ -1805,39 +1798,37 @@ def evaluate_scalping_signal(
         max_poi_dist=1.55 * atr_s,
         min_gap_below_zone=0.15 * atr_s,
         fallback_low=micro_low,
+        is_triggered=is_triggered,
+        tp_r=cfg["tp_r"],
     )
 
-    tp1 = price + cfg["tp1_r"] * risk_dist
-    tp2 = price + cfg["tp2_r"] * risk_dist
-    tp3 = price + cfg["tp3_r"] * risk_dist
-    be_trigger = price + cfg["tp1_r"] * risk_dist
-
-    def _dist_obj(target: float, entry_ref: float) -> Dict[str, Any]:
-        diff = abs(target - entry_ref)
+    def _dist_obj(target: float, ref: float) -> Dict[str, Any]:
+        diff = abs(target - ref)
         return {
             "price": round(target, dec),
             "diff_usd": round(diff, dec),
-            "pct": round((diff / entry_ref) * 100.0, 2) if entry_ref > 0 else 0.0,
+            "pct": round((diff / ref) * 100.0, 2) if ref > 0 else 0.0,
             "pips": round(diff / pip_size, 1),
         }
 
+    tp_obj = {**_dist_obj(tp_price, entry_ref), "rr": "1:2"}
     trade_plan = {
         "entry_market": round(price, dec),
+        "entry_ref": round(entry_ref, dec),
+        "tp_ref": "TRIGGERED ENTRY" if is_triggered else "ENTRY ZONE",
         "limit_zone_low": round(limit_low, dec),
         "limit_zone_high": round(limit_high, dec),
         "limit_entry_mid": round(limit_mid, dec),
         "limit_zone_start": zone_start,
-        "sl": _dist_obj(sl_price, price),
+        "sl": _dist_obj(sl_price, entry_ref),
         "sl_style": cfg["sl_style"],
         "sl_atr_mult": round(risk_dist / max(atr_s, 1e-9), 2),
-        "be_trigger": _dist_obj(be_trigger, price),
-        "tp1": {**_dist_obj(tp1, price), "rr": f"1:{cfg['tp1_r']}"},
-        "tp2": {**_dist_obj(tp2, price), "rr": f"1:{cfg['tp2_r']}"},
-        "tp3": {**_dist_obj(tp3, price), "rr": f"1:{cfg['tp3_r']}"},
+        "tp": tp_obj,
+        "tp1": tp_obj,
         "atr": round(atr, dec),
         "nearest_support": round(micro_low, dec),
         "nearest_resistance": round(smc["bsl_target"], dec),
-        "risk_to_resistance_rr": round(max(0.0, (smc["bsl_target"] - price) / risk_dist), 2),
+        "risk_to_resistance_rr": round(max(0.0, (smc["bsl_target"] - entry_ref) / risk_dist), 2),
     }
 
     indicators_snapshot = {
@@ -2070,7 +2061,7 @@ def evaluate_sniper_tight_signal(
     inval_low = min(limit_low, smc["ssl_level"] if (smc["ssl_sweep"] and smc["ssl_level"] is not None) else limit_low)
     fallback_low = min(candles[j]["low"] for j in range(max(0, ref_idx - 6), ref_idx + 1))
     min_poi_sl = max(0.55 * atr_s, 1.00 if is_gold else 0.0)
-    sl_price, risk_dist = _anchor_structural_sl(
+    pre_sl, _, _, _ = _anchor_structural_sl(
         price=price,
         limit_low=limit_low,
         limit_mid=limit_mid,
@@ -2081,9 +2072,11 @@ def evaluate_sniper_tight_signal(
         max_poi_dist=1.15 * atr_s,
         min_gap_below_zone=0.12 * atr_s,
         fallback_low=fallback_low,
+        is_triggered=False,
+        tp_r=cfg["tp_r"],
     )
     trigger_low = inval_low
-    tight_atr_mult = risk_dist / max(atr_s, 1e-9)
+    tight_atr_mult = max(price - pre_sl, min_poi_sl) / max(atr_s, 1e-9)
     sl_is_compact = tight_atr_mult <= 1.35
     if sl_is_compact:
         p7, p7_st, p7_txt = 5, "pass", f"Tight SL ideal: {tight_atr_mult:.2f}x ATR tepat di bawah POI/wick!"
@@ -2123,10 +2116,10 @@ def evaluate_sniper_tight_signal(
 
     if not blocked_buy and total_score >= cfg["strong_buy"]:
         verdict, verdict_code = "STRONG BUY", "strong_buy"
-        verdict_hint = "A+ SNIPER TIGHT SL! Sweep/POI rejection presisi dengan R:R besar (1:0.5 hingga 1:3.5)."
+        verdict_hint = "A+ SNIPER TIGHT SL! Sweep/POI rejection presisi dengan target TP tetap 1:2."
     elif not blocked_buy and total_score >= cfg["buy_entry"]:
         verdict, verdict_code = "BUY ENTRY", "buy"
-        verdict_hint = "Sniper Tight SL valid! Bisa entry market atau cicil di kotak Sniper Limit Zone."
+        verdict_hint = "Sniper Tight SL valid! Bisa entry market atau cicil di kotak Limit Zone (TP 1:2)."
     elif total_score >= cfg["watch"]:
         verdict, verdict_code = "WATCH / PULLBACK", "watch"
         verdict_hint = (
@@ -2142,38 +2135,50 @@ def evaluate_sniper_tight_signal(
             else "Belum ada titik ekstrem POI/Sweep untuk Tight SL."
         )
 
-    # --- Sniper Fixed Structural Tight SL Trade Plan ---
-    tp1 = price + cfg["tp1_r"] * risk_dist
-    tp2 = price + cfg["tp2_r"] * risk_dist
-    tp3 = price + cfg["tp3_r"] * risk_dist
-    be_trigger = price + cfg["tp1_r"] * risk_dist
+    # --- Sniper Fixed Structural Tight SL & Single Fixed 1:2 TP ---
+    is_triggered = verdict_code in ("buy", "strong_buy")
+    sl_price, entry_ref, risk_dist, tp_price = _anchor_structural_sl(
+        price=price,
+        limit_low=limit_low,
+        limit_mid=limit_mid,
+        inval_low=inval_low,
+        atr_s=atr_s,
+        sl_buf=max(0.20 * atr_s, 0.35 if is_gold else 0.0),
+        min_poi_dist=min_poi_sl,
+        max_poi_dist=1.15 * atr_s,
+        min_gap_below_zone=0.12 * atr_s,
+        fallback_low=fallback_low,
+        is_triggered=is_triggered,
+        tp_r=cfg["tp_r"],
+    )
 
-    def _dist_obj(target: float, entry_ref: float) -> Dict[str, Any]:
-        diff = abs(target - entry_ref)
+    def _dist_obj(target: float, ref: float) -> Dict[str, Any]:
+        diff = abs(target - ref)
         return {
             "price": round(target, dec),
             "diff_usd": round(diff, dec),
-            "pct": round((diff / entry_ref) * 100.0, 2) if entry_ref > 0 else 0.0,
+            "pct": round((diff / ref) * 100.0, 2) if ref > 0 else 0.0,
             "pips": round(diff / pip_size, 1),
         }
 
+    tp_obj = {**_dist_obj(tp_price, entry_ref), "rr": "1:2"}
     trade_plan = {
         "entry_market": round(price, dec),
+        "entry_ref": round(entry_ref, dec),
+        "tp_ref": "TRIGGERED ENTRY" if is_triggered else "ENTRY ZONE",
         "limit_zone_low": round(limit_low, dec),
         "limit_zone_high": round(limit_high, dec),
         "limit_entry_mid": round(limit_mid, dec),
         "limit_zone_start": zone_start,
-        "sl": _dist_obj(sl_price, price),
+        "sl": _dist_obj(sl_price, entry_ref),
         "sl_style": cfg["sl_style"],
         "sl_atr_mult": round(risk_dist / max(atr_s, 1e-9), 2),
-        "be_trigger": _dist_obj(be_trigger, price),
-        "tp1": {**_dist_obj(tp1, price), "rr": f"1:{cfg['tp1_r']}"},
-        "tp2": {**_dist_obj(tp2, price), "rr": f"1:{cfg['tp2_r']}"},
-        "tp3": {**_dist_obj(tp3, price), "rr": f"1:{cfg['tp3_r']}"},
+        "tp": tp_obj,
+        "tp1": tp_obj,
         "atr": round(atr, dec),
         "nearest_support": round(trigger_low, dec),
         "nearest_resistance": round(smc["bsl_target"], dec),
-        "risk_to_resistance_rr": round(max(0.0, (smc["bsl_target"] - price) / risk_dist), 2),
+        "risk_to_resistance_rr": round(max(0.0, (smc["bsl_target"] - entry_ref) / risk_dist), 2),
     }
 
     trig_prefix = "SSL Sniper" if smc["ssl_sweep"] else ("FVG Sniper" if smc["fvg_tapped"] else ("OB Sniper" if smc["ob_tapped"] else "POI Sniper"))
@@ -2501,7 +2506,8 @@ def evaluate_buy_signal(
     inval_low = min(nearest_support, limit_low)
     if recent_low < inval_low and (limit_mid - recent_low) <= 2.4 * atr_s:
         inval_low = recent_low
-    sl_price, risk_dist = _anchor_structural_sl(
+    is_triggered = verdict_code in ("buy", "strong_buy")
+    sl_price, entry_ref, risk_dist, tp_price = _anchor_structural_sl(
         price=price,
         limit_low=limit_low,
         limit_mid=limit_mid,
@@ -2512,39 +2518,37 @@ def evaluate_buy_signal(
         max_poi_dist=2.80 * atr_s,
         min_gap_below_zone=0.20 * atr_s,
         fallback_low=recent_low,
+        is_triggered=is_triggered,
+        tp_r=cfg["tp_r"],
     )
-
-    tp1 = price + cfg["tp1_r"] * risk_dist
-    tp2 = price + cfg["tp2_r"] * risk_dist
-    tp3 = price + cfg["tp3_r"] * risk_dist
-    be_trigger = price + cfg["tp1_r"] * risk_dist
 
     dec = sym_meta["decimals"]
     pip_size = sym_meta["pip_size"]
 
-    def _dist_obj(target: float, entry_ref: float) -> Dict[str, Any]:
-        diff = abs(target - entry_ref)
-        pct = (diff / entry_ref) * 100.0 if entry_ref > 0 else 0.0
+    def _dist_obj(target: float, ref: float) -> Dict[str, Any]:
+        diff = abs(target - ref)
+        pct = (diff / ref) * 100.0 if ref > 0 else 0.0
         pips = diff / pip_size
         return {"price": round(target, dec), "diff_usd": round(diff, dec), "pct": round(pct, 2), "pips": round(pips, 1)}
 
+    tp_obj = {**_dist_obj(tp_price, entry_ref), "rr": "1:2"}
     trade_plan = {
         "entry_market": round(price, dec),
+        "entry_ref": round(entry_ref, dec),
+        "tp_ref": "TRIGGERED ENTRY" if is_triggered else "ENTRY ZONE",
         "limit_zone_low": round(limit_low, dec),
         "limit_zone_high": round(limit_high, dec),
         "limit_entry_mid": round(limit_mid, dec),
         "limit_zone_start": zone_start,
-        "sl": _dist_obj(sl_price, price),
+        "sl": _dist_obj(sl_price, entry_ref),
         "sl_style": cfg.get("sl_style", "STRUCTURAL SL"),
         "sl_atr_mult": round(risk_dist / max(atr_s, 1e-9), 2),
-        "be_trigger": _dist_obj(be_trigger, price),
-        "tp1": {**_dist_obj(tp1, price), "rr": f"1:{cfg['tp1_r']}"},
-        "tp2": {**_dist_obj(tp2, price), "rr": f"1:{cfg['tp2_r']}"},
-        "tp3": {**_dist_obj(tp3, price), "rr": f"1:{cfg['tp3_r']}"},
+        "tp": tp_obj,
+        "tp1": tp_obj,
         "atr": round(atr, dec),
         "nearest_support": round(nearest_support, dec),
         "nearest_resistance": round(nearest_resistance, dec),
-        "risk_to_resistance_rr": round(max(0.0, (nearest_resistance - price) / risk_dist), 2),
+        "risk_to_resistance_rr": round(max(0.0, (nearest_resistance - entry_ref) / risk_dist), 2),
     }
 
     indicators_snapshot = {
@@ -3007,8 +3011,10 @@ def scan_directional_history(
     lookback_bars: int = 360,
 ) -> Dict[str, Any]:
     cfg = MODE_CONFIG.get(mode, MODE_CONFIG["smc_fvg"])
-    tp1_r, tp2_r, tp3_r = cfg["tp1_r"], cfg["tp2_r"], cfg["tp3_r"]
-    w1, w2, w3 = cfg.get("tp_w", (0.5, 0.25, 0.25))
+    tp_r = cfg.get("tp_r", 2.0)
+    sym_meta = SYMBOLS[symbol]
+    pip_size = sym_meta["pip_size"]
+    pip_unit = sym_meta["pip_unit"]
 
     candles = tf_candles[tf]
     ind = tf_inds[tf]
@@ -3033,13 +3039,13 @@ def scan_directional_history(
     active_trade_full: Optional[Dict[str, Any]] = None
     gross_win_r = 0.0
     gross_loss_r = 0.0
-    tp2_hits = 0
-    tp3_hits = 0
+    total_tp_pips = 0.0
+    total_sl_pips = 0.0
     max_r_list: List[float] = []
 
     side_split: Dict[str, Dict[str, Any]] = {
-        "BUY": {"total": 0, "wins": 0, "losses": 0, "open": 0, "net_r": 0.0},
-        "SELL": {"total": 0, "wins": 0, "losses": 0, "open": 0, "net_r": 0.0},
+        "BUY": {"total": 0, "wins": 0, "losses": 0, "open": 0, "net_r": 0.0, "tp_pips": 0.0, "sl_pips": 0.0, "net_pips": 0.0},
+        "SELL": {"total": 0, "wins": 0, "losses": 0, "open": 0, "net_r": 0.0, "tp_pips": 0.0, "sl_pips": 0.0, "net_pips": 0.0},
     }
     model_split: Dict[str, Dict[str, Any]] = {
         "CONTINUATION": {"total": 0, "wins": 0, "losses": 0, "open": 0, "net_r": 0.0},
@@ -3067,105 +3073,119 @@ def scan_directional_history(
         )
         if ev["verdict_code"] in ("buy", "strong_buy", "sell", "strong_sell"):
             sig_dir = ev["direction"]
-            tp = ev["trade_plan"]
-            entry = tp["entry_market"]
-            sl = tp["sl"]["price"]
-            tp1 = tp["tp1"]["price"]
-            tp2 = tp["tp2"]["price"]
-            tp3 = tp["tp3"]["price"]
+            tp_plan = ev["trade_plan"]
+            # Triggered Entry MUST come from Buy/Sell Limit Zone (limit_entry_mid), NEVER market order!
+            entry = tp_plan["limit_entry_mid"]
+            sl = tp_plan["sl"]["price"]
+            tp_target = (tp_plan.get("tp") or tp_plan["tp1"])["price"]
             risk = max(abs(entry - sl), 1e-9)
+            dec = sym_meta["decimals"]
+            # Ensure exact 1:2.0 from Limit Zone entry
+            tp_target = round((entry + tp_r * risk) if sig_dir == "BUY" else (entry - tp_r * risk), dec)
+
+            # Wait up to 20 bars after closed signal bar for price to pull back & FILL Limit Zone!
+            fill_idx: Optional[int] = None
+            max_wait_end = min(n, i + 21)
+            for f in range(i + 1, max_wait_end):
+                f_lo, f_hi, f_op = candles[f]["low"], candles[f]["high"], candles[f]["open"]
+                if sig_dir == "BUY":
+                    if f_op <= entry and f_op > sl:
+                        fill_idx = f
+                        break
+                    if f_hi >= tp_target or f_lo <= sl:
+                        if f_lo <= entry and f_op > sl:
+                            fill_idx = f
+                        break
+                    if f_lo <= entry:
+                        fill_idx = f
+                        break
+                else:
+                    if f_op >= entry and f_op < sl:
+                        fill_idx = f
+                        break
+                    if f_lo <= tp_target or f_hi >= sl:
+                        if f_hi >= entry and f_op < sl:
+                            fill_idx = f
+                        break
+                    if f_hi >= entry:
+                        fill_idx = f
+                        break
+
+            # If price never pulled back into Buy/Sell Limit Zone, limit order was NOT triggered
+            if fill_idx is None:
+                continue
 
             outcome = "OPEN"
-            hit_tp1 = False
-            hit_tp2 = False
-            hit_tp3 = False
+            hit_tp = False
             stopped = False
             max_r = 0.0
-            active_sl = sl
             close_idx: Optional[int] = None
 
-            for j in range(i + 1, n):
+            for j in range(fill_idx, n):
                 lo = candles[j]["low"]
                 hi = candles[j]["high"]
                 if sig_dir == "BUY":
                     bar_r = (hi - entry) / risk
                     if bar_r > max_r:
                         max_r = bar_r
-                    if lo <= active_sl:
-                        outcome = "TP3" if hit_tp3 else ("TP2" if hit_tp2 else ("TP1" if hit_tp1 else "SL"))
-                        if not hit_tp1:
-                            stopped = True
+                    if lo <= sl:
+                        outcome = "SL"
+                        stopped = True
                         close_idx = j
                         break
-                    if hi >= tp1:
-                        hit_tp1 = True
-                        active_sl = entry
-                    if hi >= tp2:
-                        hit_tp2 = True
-                    if hi >= tp3:
-                        hit_tp3 = True
-                        outcome = "TP3"
+                    if j > fill_idx and hi >= tp_target:
+                        hit_tp = True
+                        outcome = "TP"
                         close_idx = j
                         break
                 else:
                     bar_r = (entry - lo) / risk
                     if bar_r > max_r:
                         max_r = bar_r
-                    if hi >= active_sl:
-                        outcome = "TP3" if hit_tp3 else ("TP2" if hit_tp2 else ("TP1" if hit_tp1 else "SL"))
-                        if not hit_tp1:
-                            stopped = True
+                    if hi >= sl:
+                        outcome = "SL"
+                        stopped = True
                         close_idx = j
                         break
-                    if lo <= tp1:
-                        hit_tp1 = True
-                        active_sl = entry
-                    if lo <= tp2:
-                        hit_tp2 = True
-                    if lo <= tp3:
-                        hit_tp3 = True
-                        outcome = "TP3"
+                    if j > fill_idx and lo <= tp_target:
+                        hit_tp = True
+                        outcome = "TP"
                         close_idx = j
                         break
 
-            # Lock out overlapping signals until this triggered position actually closes!
+            # Lock out overlapping signals until this filled Limit position closes (TP 1:2 or SL)!
             if close_idx is not None:
-                blocked_until_i = max(close_idx, i + cooldown_bars - 1)
+                blocked_until_i = max(close_idx, fill_idx + cooldown_bars - 1)
             else:
                 blocked_until_i = n
 
-            if outcome == "OPEN":
-                if hit_tp2:
-                    outcome = "TP2+"
-                elif hit_tp1:
-                    outcome = "TP1+"
-
+            sl_pips = round(abs(entry - sl) / pip_size, 1)
+            tp_pips = round(abs(tp_target - entry) / pip_size, 1)
             realized_r = 0.0
-            if hit_tp3:
-                realized_r = w1 * tp1_r + w2 * tp2_r + w3 * tp3_r
-                tp3_hits += 1
-                tp2_hits += 1
+            realized_pips = 0.0
+            if hit_tp:
+                realized_r = tp_r  # Pure +2.00R (no partial TP!)
+                realized_pips = tp_pips
                 gross_win_r += realized_r
-            elif hit_tp2:
-                realized_r = w1 * tp1_r + w2 * tp2_r
-                tp2_hits += 1
-                gross_win_r += realized_r
-            elif hit_tp1:
-                realized_r = w1 * tp1_r
-                gross_win_r += realized_r
+                total_tp_pips = round(total_tp_pips + tp_pips, 1)
             elif stopped:
-                realized_r = -1.0
+                realized_r = -1.0  # Pure -1.00R
+                realized_pips = -sl_pips
                 gross_loss_r += 1.0
+                total_sl_pips = round(total_sl_pips + sl_pips, 1)
 
             sp = side_split[sig_dir]
             sp["total"] += 1
-            if hit_tp1:
+            if hit_tp:
                 sp["wins"] += 1
+                sp["tp_pips"] = round(sp["tp_pips"] + tp_pips, 1)
             elif stopped:
                 sp["losses"] += 1
+                sp["sl_pips"] = round(sp["sl_pips"] + sl_pips, 1)
             else:
                 sp["open"] += 1
             sp["net_r"] = round(sp["net_r"] + realized_r, 2)
+            sp["net_pips"] = round(sp["tp_pips"] - sp["sl_pips"], 1)
 
             verdict_lbl = ev["verdict"]
             pat_lbl = ev["indicators"].get("pattern", "")
@@ -3177,7 +3197,7 @@ def scan_directional_history(
                 if model_name in model_split:
                     ms = model_split[model_name]
                     ms["total"] += 1
-                    if hit_tp1:
+                    if hit_tp:
                         ms["wins"] += 1
                     elif stopped:
                         ms["losses"] += 1
@@ -3185,56 +3205,63 @@ def scan_directional_history(
                         ms["open"] += 1
                     ms["net_r"] = round(ms["net_r"] + realized_r, 2)
 
+            live_px = candles[-1]["close"]
+            flt_pips = round((((live_px - entry) if sig_dir == "BUY" else (entry - live_px)) / pip_size), 1)
             max_r_list.append(max_r)
             sig_record = {
-                "index": i,
-                "time": candles[i]["time"],
+                "index": fill_idx,
+                "signal_index": i,
+                "time": candles[fill_idx]["time"],
+                "signal_time": candles[i]["time"],
                 "direction": sig_dir,
                 "verdict": verdict_lbl,
                 "verdict_code": ev["verdict_code"],
                 "model": model_name,
                 "score": ev["score"],
                 "entry": entry,
+                "entry_type": "LIMIT",
                 "sl": sl,
-                "tp1": tp1,
-                "tp2": tp2,
-                "tp3": tp3,
+                "tp": tp_target,
+                "tp1": tp_target,
+                "sl_pips": sl_pips,
+                "tp_pips": tp_pips,
+                "realized_pips": round(realized_pips, 1),
+                "floating_pips": flt_pips if close_idx is None else 0.0,
                 "pattern": pat_lbl,
                 "rsi": ev["indicators"]["rsi14"],
                 "outcome": outcome,
                 "max_r": round(max_r, 2),
                 "realized_r": round(realized_r, 2),
-                "hit_tp1": hit_tp1,
-                "hit_tp2": hit_tp2,
+                "hit_tp": hit_tp,
+                "hit_tp1": hit_tp,
                 "stopped": stopped,
             }
             signals.append(sig_record)
 
             if close_idx is None:
-                live_px = candles[-1]["close"]
                 flt_r = ((live_px - entry) / risk) if sig_dir == "BUY" else ((entry - live_px) / risk)
                 active_trade_full = {
                     "record": sig_record,
                     "eval": ev,
                     "floating_r": round(flt_r, 2),
+                    "floating_pips": flt_pips,
                     "live_price": live_px,
-                    "hit_tp1": hit_tp1,
-                    "hit_tp2": hit_tp2,
                     "outcome": outcome,
                     "max_r": round(max_r, 2),
                 }
 
     total = len(signals)
-    wins_tp1 = sum(1 for s in signals if s["hit_tp1"])
+    wins = sum(1 for s in signals if s["hit_tp"])
     losses = sum(1 for s in signals if s["outcome"] == "SL")
     open_cnt = sum(1 for s in signals if s["outcome"] == "OPEN")
-    decided = wins_tp1 + losses
-    win_rate = round((wins_tp1 / decided) * 100.0, 1) if decided > 0 else None
+    decided = wins + losses
+    win_rate = round((wins / decided) * 100.0, 1) if decided > 0 else None
     net_r = round(gross_win_r - gross_loss_r, 2)
+    net_pips = round(total_tp_pips - total_sl_pips, 1)
     profit_factor: Any = (
-        round(gross_win_r / gross_loss_r, 2)
-        if gross_loss_r > 0
-        else (99.0 if gross_win_r > 0 else None)
+        round(total_tp_pips / total_sl_pips, 2)
+        if total_sl_pips > 0
+        else (99.0 if total_tp_pips > 0 else None)
     )
 
     for skey in ("BUY", "SELL"):
@@ -3245,18 +3272,22 @@ def scan_directional_history(
         "total_trades": total,
         "closed_trades": decided,
         "total": total,
-        "hit_tp1": wins_tp1,
-        "hit_tp2": tp2_hits,
-        "hit_tp3": tp3_hits,
+        "hit_tp": wins,
+        "hit_tp1": wins,
         "stopped": losses,
         "open": open_cnt,
         "win_rate_tp1": win_rate,
         "net_r": net_r,
+        "total_tp_pips": total_tp_pips,
+        "total_sl_pips": total_sl_pips,
+        "net_pips": net_pips,
+        "pip_unit": pip_unit,
         "profit_factor": profit_factor,
         "avg_max_r": round(sum(max_r_list) / len(max_r_list), 2) if max_r_list else None,
         "best_r": round(max(max_r_list), 2) if max_r_list else None,
         "window_bars": max(0, end_i - start_i + 1),
         "side_split": side_split,
+        "tp_r": tp_r,
     }
 
     if mode == "fibox_v2":
@@ -3268,8 +3299,8 @@ def scan_directional_history(
         stats["false_breakout_rate"] = h1_now["false_breakout_rate"]
 
     return {
-        "signals": list(reversed(signals[-35:])),
-        "chart_markers": signals[-40:],
+        "signals": list(reversed(signals[-60:])),
+        "chart_markers": signals[-60:],
         "stats": stats,
         "_active_trade_full": active_trade_full,
     }
@@ -3281,42 +3312,35 @@ def _lock_live_signal_to_active_trade(
     sym_meta: Dict[str, Any],
 ) -> Dict[str, Any]:
     """
-    Freeze Entry, Limit Zone, SL, and TP1-TP3 to the currently running triggered trade
-    so the dashboard NEVER moves SL or re-generates overlapping signals until exit!
+    Freeze Entry, Limit Zone, Fixed SL, and Fixed 1:2 TP to the currently running triggered trade
+    so the dashboard NEVER moves SL/TP or re-generates overlapping signals until exit!
     """
     rec = active_full["record"]
     orig_ev = active_full["eval"]
     sig_dir = rec["direction"]
     dec = sym_meta["decimals"]
+    pip_unit = sym_meta["pip_unit"]
     flt_r = active_full["floating_r"]
-    hit_tp1 = active_full["hit_tp1"]
-    hit_tp2 = active_full["hit_tp2"]
+    flt_pips = active_full.get("floating_pips", 0.0)
 
-    if hit_tp2:
-        verdict = f"ACTIVE {sig_dir} • TP2✓"
-    elif hit_tp1:
-        verdict = f"ACTIVE {sig_dir} • TP1✓"
-    else:
-        verdict = f"ACTIVE {sig_dir}"
+    verdict = f"ACTIVE {sig_dir}"
     verdict_code = "active_sell" if sig_dir == "SELL" else "active_buy"
 
     # Format trigger time in WIB (UTC+7)
     wib_dt = datetime.datetime.fromtimestamp(rec["time"] + 7 * 3600, tz=datetime.timezone.utc)
     trig_wib = wib_dt.strftime("%d %b %H:%M WIB")
-    flt_sign = "+" if flt_r >= 0 else ""
-
-    if hit_tp1:
-        status_note = f"TP1 tercapai ✓ (sarankan geser SL ke BE ${rec['entry']:,.{dec}f})"
-    else:
-        status_note = f"SL tetap terkunci di ${rec['sl']:,.{dec}f}"
+    flt_sign = "+" if flt_pips >= 0 else ""
 
     verdict_hint = (
-        f"🔒 Posisi {sig_dir} aktif sejak {trig_wib} @ ${rec['entry']:,.{dec}f} "
-        f"(Floating {flt_sign}{flt_r:.2f}R) — {status_note}. "
-        f"Tidak generate signal baru sampai posisi selesai (SL / BE / TP3)."
+        f"🔒 Limit {sig_dir} tertrigger sejak {trig_wib} @ ${rec['entry']:,.{dec}f} "
+        f"(Floating {flt_sign}{flt_pips:.1f} {pip_unit}) — SL terkunci di ${rec['sl']:,.{dec}f}, "
+        f"TP (1:2) di ${rec['tp']:,.{dec}f}. Tidak generate signal baru sampai kena TP atau SL."
     )
 
     locked_tp = dict(orig_ev["trade_plan"])
+    locked_tp["entry_market"] = rec["entry"]
+    locked_tp["entry_ref"] = rec["entry"]
+    locked_tp["tp_ref"] = "LIMIT ZONE"
     locked_tp["locked"] = True
     locked_tp["triggered_at"] = rec["time"]
     locked_tp["triggered_wib"] = trig_wib
@@ -3345,13 +3369,11 @@ def _lock_live_signal_to_active_trade(
             "score": rec["score"],
             "entry": rec["entry"],
             "sl": rec["sl"],
-            "tp1": rec["tp1"],
-            "tp2": rec["tp2"],
-            "tp3": rec["tp3"],
+            "tp": rec["tp"],
             "outcome": active_full["outcome"],
-            "hit_tp1": hit_tp1,
-            "hit_tp2": hit_tp2,
             "floating_r": flt_r,
+            "floating_pips": flt_pips,
+            "pip_unit": pip_unit,
             "max_r": active_full["max_r"],
             "live_price": round(active_full["live_price"], dec),
         },
@@ -3383,8 +3405,35 @@ def analyze_symbol(
         sq_fut = pool.submit(fetch_swissquote_xau) if symbol == "XAUUSD" else None
 
         tf_candles = {t: fut.result() for t, fut in tf_futures.items()}
-        ticker = ticker_fut.result()
+        ticker = dict(ticker_fut.result())
         spot_ref = sq_fut.result() if sq_fut else None
+
+    # Spot-align XAUUSD OHLC & ticker to live Forex Spot (matches IC Markets XAUUSD within ~1-2 pips
+    # instead of PAXG/Perp basis gap). Cache basis for 15m so SL/Limit Zone never wiggle on ticks!
+    if symbol == "XAUUSD" and spot_ref and spot_ref.get("mid"):
+        basis = _cache_get("xau_spot_basis", 900.0)
+        ref_close = tf_candles["1m"][-1]["close"] if tf_candles.get("1m") else ticker["last"]
+        if basis is None:
+            raw_basis = round(float(spot_ref["mid"]) - float(ref_close), 2)
+            basis = raw_basis if abs(raw_basis) <= ref_close * 0.035 else 0.0
+            _cache_set("xau_spot_basis", basis)
+        if abs(basis) >= 0.01:
+            tf_candles = {
+                t: [
+                    {
+                        **c,
+                        "open": round(c["open"] + basis, 2),
+                        "high": round(c["high"] + basis, 2),
+                        "low": round(c["low"] + basis, 2),
+                        "close": round(c["close"] + basis, 2),
+                    }
+                    for c in clist
+                ]
+                for t, clist in tf_candles.items()
+            }
+            ticker["last"] = round(ticker["last"] + basis, 2)
+            ticker["high_24h"] = round(ticker["high_24h"] + basis, 2)
+            ticker["low_24h"] = round(ticker["low_24h"] + basis, 2)
 
     tf_inds = {t: compute_indicators(tf_candles[t]) for t in ALL_FETCH_TFS}
     mtf_matrix = {

@@ -17,9 +17,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-# Optimized partial-TP recipe (R multiples) & position split
-FIBO_TP = (0.6, 1.2, 2.4)
-FIBO_W = (0.4, 0.3, 0.3)
+# Single fixed target 1:2.0 R:R (no partial TP)
+FIBO_TP_R = 2.0
 
 
 # ---------------------------------------------------------------------------
@@ -780,16 +779,15 @@ def evaluate_fibox_v2_bar(
         sl_price = min(recent_m5_low, price) - max(sl_buf, min_sl * 0.5)
         if price - sl_price < min_sl:
             sl_price = price - min_sl
-    risk_dist = max(price - sl_price, min_sl)
 
-    # Logical target = next H1/M30 external liquidity (BSL) minus spread/slippage cost
+    # Gate 8 uses risk from limit_mid (or market if at POI) against next H1/M30 external liquidity
+    risk_check = max(price - sl_price, min_sl)
     cost_est = 0.70 if is_gold else 15.0
     logical_targets = [t for t in [m30_bsl, h1_map["next_bsl"], h1_map["far_bsl"]] if t is not None and t > price]
-    logical_target = min(logical_targets) if logical_targets else (price + 2.0 * risk_dist)
-    # If immediate M30 minor high is very close, check H1 major swing BSL as primary H1 target
+    logical_target = min(logical_targets) if logical_targets else (price + 2.0 * risk_check)
     h1_target = max(h1_map["next_bsl"], logical_target)
     net_reward = max(0.0, (h1_target - price) - cost_est)
-    rr_to_target = net_reward / max(risk_dist, 1e-9)
+    rr_to_target = net_reward / max(risk_check, 1e-9)
 
     spread_risk = (is_gold and kz_code == "ROLLOVER") or (atr_ratio > 2.4)
     g8_pass = (not spread_risk) and (rr_to_target >= 1.50)
@@ -842,38 +840,36 @@ def evaluate_fibox_v2_bar(
         for g in gates
     ]
 
-    # Trade Plan (Partial TP recipe FIBO_TP, SL -> BE after TP1)
-    tp1 = price + FIBO_TP[0] * risk_dist
-    tp2 = price + FIBO_TP[1] * risk_dist
-    tp3 = price + FIBO_TP[2] * risk_dist
-    be_trigger = tp1
+    # Trade Plan: Always anchor Entry to Limit Zone midpoint & Single Fixed 1:2.0 TP (no market order!)
+    entry_ref = limit_mid
+    if entry_ref - sl_price < min_sl:
+        sl_price = entry_ref - min_sl
+    risk_dist = max(entry_ref - sl_price, 1e-9)
+    tp_price = entry_ref + FIBO_TP_R * risk_dist
 
-    if poi_low > poi_high:
-        poi_low, poi_high = poi_high, poi_low
-    limit_mid = (poi_low + poi_high) / 2.0
-
-    def _dist_obj(target: float, entry_ref: float) -> Dict[str, Any]:
-        diff = abs(target - entry_ref)
+    def _dist_obj(target: float, ref: float) -> Dict[str, Any]:
+        diff = abs(target - ref)
         return {
             "price": round(target, dec),
             "diff_usd": round(diff, dec),
-            "pct": round((diff / entry_ref) * 100.0, 2) if entry_ref > 0 else 0.0,
+            "pct": round((diff / ref) * 100.0, 2) if ref > 0 else 0.0,
             "pips": round(diff / pip_size, 1),
         }
 
+    tp_obj = {**_dist_obj(tp_price, entry_ref), "rr": "1:2"}
     trade_plan = {
         "entry_market": round(price, dec),
+        "entry_ref": round(entry_ref, dec),
+        "tp_ref": "LIMIT ZONE",
         "limit_zone_low": round(poi_low, dec),
         "limit_zone_high": round(poi_high, dec),
         "limit_entry_mid": round(limit_mid, dec),
         "limit_zone_start": zone_start,
-        "sl": _dist_obj(sl_price, price),
+        "sl": _dist_obj(sl_price, entry_ref),
         "sl_style": f"V2 {chosen_model[:4]} SL",
         "sl_atr_mult": round(risk_dist / max(atr_s, 1e-9), 2),
-        "be_trigger": _dist_obj(be_trigger, price),
-        "tp1": {**_dist_obj(tp1, price), "rr": f"1:{FIBO_TP[0]}"},
-        "tp2": {**_dist_obj(tp2, price), "rr": f"1:{FIBO_TP[1]}"},
-        "tp3": {**_dist_obj(tp3, price), "rr": f"1:{FIBO_TP[2]}"},
+        "tp": tp_obj,
+        "tp1": tp_obj,
         "atr": round(atr_active, dec),
         "nearest_support": round(inv_low, dec),
         "nearest_resistance": round(h1_target, dec),

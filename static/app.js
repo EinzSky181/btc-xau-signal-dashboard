@@ -8,7 +8,8 @@
     tf: localStorage.getItem("sig_tf") || "15m",
     mode: localStorage.getItem("sig_mode_v2") || "smc_fvg",
     direction: localStorage.getItem("sig_dir") || "both",
-    entryMode: "market",
+    chartEngine: localStorage.getItem("sig_chart_engine") || "tradingview",
+    entryMode: "limit",
     soundEnabled: localStorage.getItem("sig_sound") === "1",
     autoRefresh: true,
     refreshIntervalSec: 10,
@@ -172,8 +173,100 @@
   let rsiChart = null;
   let rsiSeries = null;
   let syncingRange = false;
+  let lastTvKey = "";
 
   const $ = (id) => document.getElementById(id);
+
+  function fmtPips(val, unit, withSign = true) {
+    const n = Number(val || 0);
+    const sgn = withSign ? (n > 0 ? "+" : n < 0 ? "-" : "") : "";
+    const abs = Math.abs(n);
+    if (unit === "USD") {
+      const numStr = abs.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 1 });
+      return `${sgn}$${numStr}`;
+    }
+    return `${sgn}${abs.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} pips`;
+  }
+
+  function tvIntervalFromTf(tf) {
+    const map = { "1m": "1", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "4h": "240", "1d": "D" };
+    return map[tf] || "15";
+  }
+
+  function applyChartEngineVisibility() {
+    const isTv = state.chartEngine === "tradingview";
+    $("tv-chart-wrap").style.display = isTv ? "block" : "none";
+    $("lw-chart-wrap").style.display = isTv ? "none" : "block";
+    document.querySelectorAll("#chart-engine-group button").forEach((b) => {
+      b.classList.toggle("active", b.dataset.engine === state.chartEngine);
+    });
+    if (!isTv && priceChart && rsiChart) {
+      requestAnimationFrame(() => {
+        const priceEl = $("price-chart");
+        const rsiEl = $("rsi-chart");
+        if (priceEl && priceEl.clientWidth > 0) {
+          priceChart.applyOptions({ width: priceEl.clientWidth, height: 400 });
+          rsiChart.applyOptions({ width: rsiEl.clientWidth, height: 115 });
+          priceChart.timeScale().fitContent();
+        }
+      });
+    }
+  }
+
+  function renderTradingViewWidget(asset) {
+    const tvSym = (asset.symbol && asset.symbol.tv_symbol) || (state.activeSymbol === "XAUUSD" ? "ICMARKETS:XAUUSD" : "ICMARKETS:BTCUSD");
+    const tvInt = tvIntervalFromTf(state.tf);
+    const tp = asset.signal.trade_plan;
+    const tpObj = tp.tp || tp.tp1;
+    const isLocked = Boolean(asset.signal.locked_active);
+
+    // Always update the live quick-levels strip above TradingView chart
+    $("tv-symbol-pill").textContent = tvSym;
+    $("tv-bar-zone").textContent = `$${fmtPrice(tp.limit_zone_low)} – $${fmtPrice(tp.limit_zone_high)}`;
+    $("tv-bar-sl").textContent = `$${fmtPrice(tp.sl.price)} (${isLocked ? "LOCKED" : "FIXED"})`;
+    $("tv-bar-tp").textContent = `$${fmtPrice(tpObj.price)}`;
+
+    if (state.chartEngine !== "tradingview") return;
+
+    const tvKey = `${tvSym}:${tvInt}`;
+    if (lastTvKey === tvKey) return; // Don't reload iframe on 10s auto-refresh!
+    lastTvKey = tvKey;
+
+    const host = $("tv-widget-host");
+    host.innerHTML = "";
+    const wrap = document.createElement("div");
+    wrap.className = "tradingview-widget-container";
+    wrap.style.height = "100%";
+    wrap.style.width = "100%";
+
+    const inner = document.createElement("div");
+    inner.className = "tradingview-widget-container__widget";
+    inner.style.height = "100%";
+    inner.style.width = "100%";
+    wrap.appendChild(inner);
+
+    const script = document.createElement("script");
+    script.type = "text/javascript";
+    script.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
+    script.async = true;
+    script.textContent = JSON.stringify({
+      autosize: true,
+      symbol: tvSym,
+      interval: tvInt,
+      timezone: "Asia/Jakarta",
+      theme: "dark",
+      style: "1",
+      locale: "id",
+      backgroundColor: "#0b111d",
+      gridColor: "rgba(148, 163, 184, 0.08)",
+      allow_symbol_change: true,
+      calendar: false,
+      hide_side_toolbar: false,
+      support_host: "https://www.tradingview.com",
+    });
+    wrap.appendChild(script);
+    host.appendChild(wrap);
+  }
 
   // ---------- Formatters ----------
   function fmtPrice(v, dec = 2) {
@@ -505,13 +598,12 @@
     $(`${prefix}-score`).textContent = sig.score;
 
     const isSell = sig.direction === "SELL";
+    const tpObj = tp.tp || tp.tp1;
     $(`${prefix}-limit-lbl`).textContent = isSell ? "Sell Limit Zone" : "Buy Limit Zone";
     $(`${prefix}-limit`).textContent = `${fmtPrice(tp.limit_zone_low)}–${fmtPrice(tp.limit_zone_high)}`;
     $(`${prefix}-sl`).textContent = fmtPrice(tp.sl.price);
-    $(`${prefix}-tp1-lbl`).textContent = `TP1 (${tp.tp1.rr})`;
-    $(`${prefix}-tp2-lbl`).textContent = `TP2 (${tp.tp2.rr})`;
-    $(`${prefix}-tp1`).textContent = fmtPrice(tp.tp1.price);
-    $(`${prefix}-tp2`).textContent = fmtPrice(tp.tp2.price);
+    $(`${prefix}-tp-lbl`).textContent = `Target TP (${tpObj.rr || "1:2"})`;
+    $(`${prefix}-tp`).textContent = fmtPrice(tpObj.price);
 
     // Hero Win Rate & Total Trade Performance Strip
     const wrEl = $(`${prefix}-wr`);
@@ -523,10 +615,16 @@
     $(`${prefix}-open`).textContent = `${st.closed_trades} closed • ${st.open} open`;
 
     const netEl = $(`${prefix}-netr`);
-    const netSign = st.net_r > 0 ? "+" : "";
-    netEl.textContent = `${netSign}${st.net_r.toFixed(2)}R`;
-    netEl.style.color = st.net_r > 0 ? "#34d399" : st.net_r < 0 ? "#fb7185" : "#94a3b8";
-    $(`${prefix}-pf`).textContent = `PF ${fmtPf(st.profit_factor)}`;
+    const pUnit = st.pip_unit || asset.symbol.pip_unit;
+    const netPips = Number(st.net_pips ?? 0);
+    const tpPips = Number(st.total_tp_pips ?? 0);
+    const slPips = Number(st.total_sl_pips ?? 0);
+    $(`${prefix}-pips-lbl`).textContent = pUnit === "pips" ? "Total TP / SL Pips" : "Total TP / SL USD";
+    netEl.textContent = fmtPips(netPips, pUnit, true);
+    netEl.style.color = netPips > 0 ? "#34d399" : netPips < 0 ? "#fb7185" : "#94a3b8";
+    const tpStr = pUnit === "USD" ? `+$${Math.round(tpPips).toLocaleString("en-US")}` : `+${tpPips.toFixed(1)}`;
+    const slStr = pUnit === "USD" ? `-$${Math.round(slPips).toLocaleString("en-US")}` : `-${slPips.toFixed(1)}`;
+    $(`${prefix}-pf`).textContent = `TP ${tpStr} • SL ${slStr}`;
 
     // MTF Pills
     const mtfWrap = $(`${prefix}-mtf-pills`);
@@ -570,9 +668,11 @@
     const smc = asset.signal.smc || {};
     const isSell = asset.signal.direction === "SELL";
 
-    $("chart-title").textContent = `${asset.symbol.short} • ${asset.tf_label} Live Chart`;
+    const tvSym = (asset.symbol && asset.symbol.tv_symbol) || asset.symbol.short;
+    $("chart-title").textContent = `${tvSym} • ${asset.tf_label} Live Chart`;
     const dirBadge = state.direction === "both" ? "BUY+SELL" : state.direction.toUpperCase();
     $("chart-mode-chip").textContent = `${modeDisplayLabel(state.mode)} • ${dirBadge}`;
+    renderTradingViewWidget(asset);
 
     candleSeries.setData(ch.candles);
     ema9Series.setData(state.layers.ema9 && ch.ema9 ? ch.ema9 : []);
@@ -772,10 +872,9 @@
 
     if (state.layers.levels) {
       const isLocked = Boolean(asset.signal.locked_active);
+      const tpObj = tp.tp || tp.tp1;
       const defs = [
-        { price: tp.tp3.price, color: "rgba(16, 185, 129, 0.55)", style: 2, title: `TP3 (${tp.tp3.rr})` },
-        { price: tp.tp2.price, color: "rgba(16, 185, 129, 0.78)", style: 2, title: `TP2 (${tp.tp2.rr})` },
-        { price: tp.tp1.price, color: "#10b981", style: 2, title: `TP1 (${tp.tp1.rr})` },
+        { price: tpObj.price, color: "#10b981", style: 2, title: isLocked ? `TP (${tpObj.rr || "1:2"} LOCKED)` : `TP (${tpObj.rr || "1:2"} FIXED)` },
         {
           price: tp.limit_zone_high,
           color: isSell ? "rgba(251, 113, 133, 0.72)" : "rgba(56, 189, 248, 0.72)",
@@ -792,10 +891,10 @@
       ];
       if (isLocked) {
         defs.push({
-          price: tp.entry_market,
+          price: tp.entry_ref || tp.limit_entry_mid,
           color: "#fbbf24",
           style: 0,
-          title: `ENTRY (${asset.signal.direction})`,
+          title: `LIMIT ENTRY (${asset.signal.direction})`,
         });
       }
       defs.forEach((d) => {
@@ -896,17 +995,20 @@
     const entryTag = $("tp-entry-tag");
     if (isLocked) {
       const at = sig.active_trade;
-      const fltSgn = at.floating_r >= 0 ? "+" : "";
-      entryLbl.textContent = `Entry Tertrigger (${at.time_wib})`;
-      entryTag.textContent = `🔒 ${fltSgn}${at.floating_r.toFixed(2)}R`;
-      entryTag.style.color = at.floating_r >= 0 ? "#34d399" : "#fb7185";
+      const fltP = at.floating_pips ?? 0;
+      entryLbl.textContent = `Entry Limit Tertrigger (${at.time_wib})`;
+      entryTag.textContent = `🔒 ${fmtPips(fltP, unit, true)}`;
+      entryTag.style.color = fltP >= 0 ? "#34d399" : "#fb7185";
+      $("tp-market").textContent = "$" + fmtPrice(tp.entry_ref || tp.limit_entry_mid);
+      $("tp-live-ref").textContent = `Harga Live: $${fmtPrice(at.live_price)}`;
     } else {
-      entryLbl.textContent = "Market Entry";
-      entryTag.textContent = "LIVE";
-      entryTag.style.color = "";
+      entryLbl.textContent = isSell ? "Sell Limit Entry" : "Buy Limit Entry";
+      entryTag.textContent = "LIMIT ORDER";
+      entryTag.style.color = "#38bdf8";
+      $("tp-market").textContent = "$" + fmtPrice(tp.limit_entry_mid);
+      $("tp-live-ref").textContent = `Harga Live: $${fmtPrice(tp.entry_market)}`;
     }
 
-    $("tp-market").textContent = "$" + fmtPrice(tp.entry_market);
     $("tp-sup-res").textContent = isSell
       ? `Supply/POI: $${fmtPrice(tp.nearest_resistance)} • SSL/Target: $${fmtPrice(tp.nearest_support)}`
       : `Demand/POI: $${fmtPrice(tp.nearest_support)} • BSL/Res: $${fmtPrice(tp.nearest_resistance)}`;
@@ -925,26 +1027,20 @@
       ? `Ruang ke SSL/Support terdekat: ${tp.risk_to_resistance_rr}R • ATR(14): $${fmtPrice(tp.atr)}`
       : `Ruang ke BSL/Res terdekat: ${tp.risk_to_resistance_rr}R • ATR(14): $${fmtPrice(tp.atr)}`;
 
-    const tpW = (state.data && state.data.modes && state.data.modes[state.mode] && state.data.modes[state.mode].tp_w) || [0.5, 0.25, 0.25];
-    $("tp-1-rr").textContent = `${tp.tp1.rr} • ${Math.round(tpW[0] * 100)}%`;
-    $("tp-2-rr").textContent = `${tp.tp2.rr} • ${Math.round(tpW[1] * 100)}%`;
-    $("tp-3-rr").textContent = `${tp.tp3.rr} • ${Math.round(tpW[2] * 100)}%`;
-    $("tp-1-price").textContent = "$" + fmtPrice(tp.tp1.price);
-    $("tp-1-dist").textContent = `${tpSign}${tp.tp1.pips} ${unit} (${tpSign}${tp.tp1.pct}%)`;
-    $("tp-2-price").textContent = "$" + fmtPrice(tp.tp2.price);
-    $("tp-2-dist").textContent = `${tpSign}${tp.tp2.pips} ${unit} (${tpSign}${tp.tp2.pct}%)`;
-    $("tp-3-price").textContent = "$" + fmtPrice(tp.tp3.price);
-    $("tp-3-dist").textContent = `${tpSign}${tp.tp3.pips} ${unit} (${tpSign}${tp.tp3.pct}%)`;
-    const beNote = $("be-note");
-    const beLbl = $("be-label");
-    if (isLocked && sig.active_trade.hit_tp1) {
-      beNote.classList.add("hit");
-      beLbl.textContent = "✓ TP1 TERCAPAI — Geser SL ke BE:";
-      $("tp-be").textContent = `$${fmtPrice(tp.entry_market)} (Breakeven)`;
+    const tpObj = tp.tp || tp.tp1;
+    $("tp-rr").textContent = `${tpObj.rr || "1:2"} • 100%`;
+    $("tp-price").textContent = "$" + fmtPrice(tpObj.price);
+    $("tp-dist").textContent = `${tpSign}${tpObj.pips} ${unit} (${tpSign}${tpObj.pct}%)`;
+    const refNote = $("tp-ref-note");
+    const refVal = $("tp-ref-val");
+    if (isLocked) {
+      refNote.classList.add("hit");
+      $("tp-ref-label").textContent = "🔒 Limit Entry & SL Terkunci:";
+      refVal.textContent = `Limit $${fmtPrice(tp.entry_ref || tp.limit_entry_mid)} (1:2 Tetap)`;
     } else {
-      beNote.classList.remove("hit");
-      beLbl.textContent = "🛡 Geser SL ke BE (saat TP1):";
-      $("tp-be").textContent = `$${fmtPrice(tp.be_trigger.price)} (${tpSign}${tp.be_trigger.pips} ${unit})`;
+      refNote.classList.remove("hit");
+      $("tp-ref-label").textContent = "🎯 Acuan Target 1:2:";
+      refVal.textContent = `Limit Zone Mid $${fmtPrice(tp.entry_ref || tp.limit_entry_mid)} (Tetap)`;
     }
 
     // 7-Pillar / 8-Gate Checklist
@@ -1008,16 +1104,16 @@
   function renderHistory(asset) {
     const h = asset.history;
     const st = h.stats;
+    const pUnit = st.pip_unit || asset.symbol.pip_unit;
+    const isPips = pUnit === "pips";
     const wr = st.win_rate_tp1 !== null ? `${st.win_rate_tp1.toFixed(1)}%` : "N/A";
     let sideChips = "";
     if (st.side_split) {
       const bSp = st.side_split.BUY;
       const sSp = st.side_split.SELL;
-      const bSgn = bSp.net_r > 0 ? "+" : "";
-      const sSgn = sSp.net_r > 0 ? "+" : "";
       sideChips = `
-        <span class="stat-chip">BUY: <strong style="color:#34d399">${bSp.wins}W/${bSp.losses}L (${bSgn}${bSp.net_r}R)</strong></span>
-        <span class="stat-chip">SELL: <strong style="color:#fb7185">${sSp.wins}W/${sSp.losses}L (${sSgn}${sSp.net_r}R)</strong></span>
+        <span class="stat-chip">BUY: <strong style="color:#34d399">${bSp.wins}W/${bSp.losses}L (${fmtPips(bSp.net_pips ?? 0, pUnit, true)})</strong></span>
+        <span class="stat-chip">SELL: <strong style="color:#fb7185">${sSp.wins}W/${sSp.losses}L (${fmtPips(sSp.net_pips ?? 0, pUnit, true)})</strong></span>
       `;
     }
     let extraChips = "";
@@ -1040,28 +1136,38 @@
       ${extraChips}
     `;
 
-    // 6-Card Performance KPI Grid
+    // 6-Card Performance KPI Grid (Total TP Pips & Total SL Pips!)
     const kpiWr = $("kpi-wr");
     kpiWr.textContent = wr;
     kpiWr.style.color = wrColor(st.win_rate_tp1);
-    $("kpi-wr-sub").textContent = `${st.hit_tp1} Win / ${st.stopped} Loss`;
+    $("kpi-wr-sub").textContent = `${st.hit_tp ?? st.hit_tp1} Win / ${st.stopped} Loss`;
 
     $("kpi-total").textContent = String(st.total_trades);
     $("kpi-total-sub").textContent = `${st.closed_trades} closed • ${st.open} open`;
 
+    const tpPips = Number(st.total_tp_pips ?? 0);
+    const slPips = Number(st.total_sl_pips ?? 0);
+    const netPips = Number(st.net_pips ?? 0);
+
+    $("kpi-tp-lbl").textContent = isPips ? "Total TP Pips" : "Total TP (USD)";
+    $("kpi-tp-pips").textContent = fmtPips(tpPips, pUnit, true);
+    $("kpi-tp-sub").textContent = `${st.hit_tp ?? st.hit_tp1} trade kena TP (1:2)`;
+
+    $("kpi-sl-lbl").textContent = isPips ? "Total SL Pips" : "Total SL (USD)";
+    $("kpi-sl-pips").textContent = slPips > 0 ? fmtPips(-slPips, pUnit, true) : fmtPips(0, pUnit, false);
+    $("kpi-sl-sub").textContent = `${st.stopped} trade kena SL`;
+
+    $("kpi-net-lbl").textContent = isPips ? "Net Pips" : "Net Profit (USD)";
     const kpiNet = $("kpi-netr");
-    const ns = st.net_r > 0 ? "+" : "";
-    kpiNet.textContent = `${ns}${st.net_r.toFixed(2)}R`;
-    kpiNet.style.color = st.net_r > 0 ? "#34d399" : st.net_r < 0 ? "#fb7185" : "#94a3b8";
+    kpiNet.textContent = fmtPips(netPips, pUnit, true);
+    kpiNet.style.color = netPips > 0 ? "#34d399" : netPips < 0 ? "#fb7185" : "#94a3b8";
 
     const kpiPf = $("kpi-pf");
     kpiPf.textContent = fmtPf(st.profit_factor);
     kpiPf.style.color =
       st.profit_factor === null ? "#94a3b8" : st.profit_factor >= 1.5 ? "#34d399" : st.profit_factor >= 1.0 ? "#fcd34d" : "#fb7185";
 
-    $("kpi-avgr").textContent = st.avg_max_r !== null ? `${st.avg_max_r.toFixed(2)}R` : "--";
-    $("kpi-bestr").textContent = st.best_r !== null ? `+${st.best_r.toFixed(2)}R` : "--";
-    $("kpi-tp-breakdown").textContent = `TP2: ${st.hit_tp2} • TP3: ${st.hit_tp3}`;
+    $("hist-outcome-th").textContent = isPips ? "Hasil (Pips)" : "Hasil (USD)";
 
     const tbody = $("hist-tbody");
     if (!h.signals.length) {
@@ -1074,29 +1180,39 @@
       .map((s) => {
         const ocClass = s.outcome === "SL" ? "loss" : s.outcome === "OPEN" ? "open" : "win";
         const badgeClass = s.verdict_code || (s.direction === "SELL" ? "sell" : "buy");
+        const tpPrice = s.tp ?? s.tp1;
+        const pVal = s.outcome === "OPEN" ? Number(s.floating_pips ?? 0) : Number(s.realized_pips ?? 0);
+        const ocLabel = `${s.outcome} (${fmtPips(pVal, pUnit, true)})`;
         return `
-          <tr data-time="${s.time}" title="Klik untuk fokus ke candle ini di chart">
+          <tr data-time="${s.time}" title="Klik untuk lihat candle di Signal Box Chart • SL ${s.sl_pips} / TP ${s.tp_pips} ${pUnit}">
             <td class="mono">${fmtWib(s.time)}</td>
             <td><span class="verdict-badge ${badgeClass}" style="padding:2px 8px; font-size:10.5px;">${s.verdict}</span></td>
             <td class="mono" style="font-weight:700;">${s.score}</td>
             <td class="mono">${fmtPrice(s.entry)}</td>
             <td class="mono" style="color:#fb7185">${fmtPrice(s.sl)}</td>
-            <td class="mono" style="color:#34d399">${fmtPrice(s.tp1)} / ${fmtPrice(s.tp2)} / ${fmtPrice(s.tp3)}</td>
+            <td class="mono" style="color:#34d399">${fmtPrice(tpPrice)}</td>
             <td style="color:var(--text-secondary)">${s.pattern}</td>
-            <td><span class="outcome-pill ${ocClass} mono">${s.outcome} (${s.max_r}R)</span></td>
+            <td><span class="outcome-pill ${ocClass} mono" title="SL ${s.sl_pips} ${pUnit} | TP ${s.tp_pips} ${pUnit}">${ocLabel}</span></td>
           </tr>
         `;
       })
       .join("");
 
-    // Click row -> scroll chart to that timestamp
+    // Click row -> focus candle in Signal Box Chart
     tbody.querySelectorAll("tr[data-time]").forEach((row) => {
       row.addEventListener("click", () => {
         const ts = Number(row.dataset.time);
+        if (state.chartEngine !== "overlay") {
+          state.chartEngine = "overlay";
+          localStorage.setItem("sig_chart_engine", "overlay");
+          applyChartEngineVisibility();
+        }
         if (priceChart && ts) {
           const tfSec = state.tf === "1m" ? 60 : state.tf === "5m" ? 300 : state.tf === "15m" ? 900 : state.tf === "30m" ? 1800 : state.tf === "1h" ? 3600 : 14400;
           const span = tfSec * 35;
-          priceChart.timeScale().setVisibleRange({ from: ts - span / 2, to: ts + span / 2 });
+          setTimeout(() => {
+            priceChart.timeScale().setVisibleRange({ from: ts - span / 2, to: ts + span / 2 });
+          }, 40);
         }
       });
     });
@@ -1115,9 +1231,11 @@
     localStorage.setItem("sig_risk_pct", String(riskPct));
 
     const riskUsd = balance * (riskPct / 100);
-    const entry = state.entryMode === "limit" ? tp.limit_entry_mid : tp.entry_market;
+    const isLocked = Boolean(asset.signal.locked_active);
+    const entry = state.entryMode === "limit" && !isLocked ? tp.limit_entry_mid : tp.entry_market;
     const sl = tp.sl.price;
-    const riskDistUsd = Math.max(Math.abs(entry - sl), tp.atr * 0.5);
+    const tpObj = tp.tp || tp.tp1;
+    const riskDistUsd = Math.max(Math.abs(entry - sl), 1e-6);
 
     const units = riskDistUsd > 0 ? riskUsd / riskDistUsd : 0; // oz for XAU, BTC qty for BTC
 
@@ -1139,13 +1257,12 @@
     }
 
     $("calc-risk-usd").textContent = `-$${fmtPrice(riskUsd)}`;
-    const tp1Usd = Math.max(0, (isSell ? entry - tp.tp1.price : tp.tp1.price - entry) * units);
-    const tp2Usd = Math.max(0, (isSell ? entry - tp.tp2.price : tp.tp2.price - entry) * units);
-    const tp3Usd = Math.max(0, (isSell ? entry - tp.tp3.price : tp.tp3.price - entry) * units);
+    const rewardDistUsd = Math.max(0, isSell ? entry - tpObj.price : tpObj.price - entry);
+    const tpUsd = rewardDistUsd * units;
+    const actualRr = riskDistUsd > 0 ? rewardDistUsd / riskDistUsd : 0;
 
-    $("calc-tp1-usd").textContent = `+$${fmtPrice(tp1Usd)}`;
-    $("calc-tp2-usd").textContent = `+$${fmtPrice(tp2Usd)}`;
-    $("calc-tp3-usd").textContent = `+$${fmtPrice(tp3Usd)}`;
+    $("calc-tp-usd").textContent = `+$${fmtPrice(tpUsd)}`;
+    $("calc-rr-val").textContent = `1 : ${actualRr.toFixed(2)}`;
   }
 
   // ---------- Session Pill & Clock ----------
@@ -1240,20 +1357,19 @@
     const st = a.history.stats;
     const unit = a.symbol.pip_unit;
     const wr = st.win_rate_tp1 !== null ? `${st.win_rate_tp1.toFixed(1)}%` : "N/A";
-    const tpW = (state.data && state.data.modes && state.data.modes[state.mode] && state.data.modes[state.mode].tp_w) || [0.5, 0.25, 0.25];
+    const tpObj = tp.tp || tp.tp1;
+    const pUnit = st.pip_unit || unit;
     const slSign = isSell ? "+" : "-";
+    const tpSign = isSell ? "-" : "+";
     const icon = isSell ? "📉" : "📊";
     const text = [
-      `${icon} ${dir} ENTRY PLAN — ${a.symbol.short} (${a.tf_label} | ${modeDisplayLabel(state.mode)})`,
+      `${icon} ${dir} LIMIT ENTRY PLAN — ${a.symbol.tv_symbol || a.symbol.short} (${a.tf_label} | ${modeDisplayLabel(state.mode)})`,
       `Status: ${sig.verdict} (Score ${sig.score}/100)`,
-      `Backtest (${st.window_bars} bar): WR ${wr} | Total ${st.total_trades} Trade (${st.hit_tp1}W/${st.stopped}L) | Net ${st.net_r >= 0 ? "+" : ""}${st.net_r.toFixed(2)}R`,
-      `Market Price: $${fmtPrice(tp.entry_market)}`,
-      `${isSell ? "Sell" : "Buy"} Limit / POI Zone: $${fmtPrice(tp.limit_zone_low)} – $${fmtPrice(tp.limit_zone_high)}`,
+      `Backtest (${st.window_bars} bar): WR ${wr} | ${st.hit_tp ?? st.hit_tp1}W/${st.stopped}L | Total TP ${fmtPips(st.total_tp_pips ?? 0, pUnit, true)} | Total SL ${fmtPips(-(st.total_sl_pips ?? 0), pUnit, true)} | Net ${fmtPips(st.net_pips ?? 0, pUnit, true)}`,
+      `${isSell ? "Sell" : "Buy"} Limit Entry (Mid): $${fmtPrice(tp.entry_ref || tp.limit_entry_mid)}`,
+      `${isSell ? "Sell" : "Buy"} Limit Zone (Cicil): $${fmtPrice(tp.limit_zone_low)} – $${fmtPrice(tp.limit_zone_high)}`,
       `Stop Loss (${tp.sl_style || "SL"} ${tp.sl_atr_mult || ""}x ATR): $${fmtPrice(tp.sl.price)} (${slSign}${tp.sl.pips} ${unit})`,
-      `TP1 (${tp.tp1.rr} • ${Math.round(tpW[0] * 100)}%): $${fmtPrice(tp.tp1.price)}`,
-      `TP2 (${tp.tp2.rr} • ${Math.round(tpW[1] * 100)}%): $${fmtPrice(tp.tp2.price)}`,
-      `TP3 (${tp.tp3.rr} • ${Math.round(tpW[2] * 100)}%): $${fmtPrice(tp.tp3.price)}`,
-      `Breakeven (saat TP1): $${fmtPrice(tp.be_trigger.price)}`,
+      `Target TP (1:2 • 100%): $${fmtPrice(tpObj.price)} (${tpSign}${tpObj.pips} ${unit})`,
       `Note: ${sig.verdict_hint}`,
     ].join("\n");
 
@@ -1313,6 +1429,19 @@
         state.activeSymbol = sym;
         localStorage.setItem("sig_symbol", sym);
         fetchDashboard(true);
+      });
+    });
+
+    // Chart Engine Switcher (TradingView IC Markets vs Signal Box Overlay)
+    applyChartEngineVisibility();
+    document.querySelectorAll("#chart-engine-group button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.chartEngine = btn.dataset.engine;
+        localStorage.setItem("sig_chart_engine", state.chartEngine);
+        applyChartEngineVisibility();
+        if (state.data) {
+          renderTradingViewWidget(state.data.assets[state.activeSymbol]);
+        }
       });
     });
 

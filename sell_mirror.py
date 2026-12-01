@@ -196,14 +196,13 @@ def unmirror_sell_eval(
         verdict = "NO TRADE" if ev["verdict"] == "NO TRADE" else "WAIT / NO SELL"
         verdict_code = "wait"
 
-    # Un-mirror trade plan: for SELL, SL is ABOVE entry, TP1/TP2/TP3 are BELOW entry!
+    # Un-mirror trade plan: for SELL, SL is ABOVE entry_ref, single TP (1:2) is BELOW entry_ref!
     tp = ev["trade_plan"]
     entry = round(real_price, dec)
+    entry_ref = _inv(tp.get("entry_ref", tp["entry_market"]))
     sl_price = _inv(tp["sl"]["price"])
-    be_price = _inv(tp["be_trigger"]["price"])
-    tp1_price = _inv(tp["tp1"]["price"])
-    tp2_price = _inv(tp["tp2"]["price"])
-    tp3_price = _inv(tp["tp3"]["price"])
+    tp_src = tp.get("tp") or tp["tp1"]
+    tp_price = _inv(tp_src["price"])
 
     # Limit zone: in mirrored space low <= high; after M - x, (M - high) <= (M - low)
     lz_a = _inv(tp["limit_zone_high"])
@@ -211,29 +210,30 @@ def unmirror_sell_eval(
     limit_low, limit_high = (min(lz_a, lz_b), max(lz_a, lz_b))
     limit_mid = round((limit_low + limit_high) / 2.0, dec)
 
-    def _dist_obj(target: float, entry_ref: float) -> Dict[str, Any]:
-        diff = abs(target - entry_ref)
+    def _dist_obj(target: float, ref: float) -> Dict[str, Any]:
+        diff = abs(target - ref)
         return {
             "price": round(target, dec),
             "diff_usd": round(diff, dec),
-            "pct": round((diff / entry_ref) * 100.0, 2) if entry_ref > 0 else 0.0,
+            "pct": round((diff / ref) * 100.0, 2) if ref > 0 else 0.0,
             "pips": round(diff / pip_size, 1),
         }
 
+    tp_obj = {**_dist_obj(tp_price, entry_ref), "rr": tp_src.get("rr", "1:2")}
     new_tp = {
         "direction": "SELL",
         "entry_market": entry,
+        "entry_ref": entry_ref,
+        "tp_ref": tp.get("tp_ref", "ENTRY ZONE"),
         "limit_zone_low": limit_low,
         "limit_zone_high": limit_high,
         "limit_entry_mid": limit_mid,
         "limit_zone_start": tp.get("limit_zone_start"),
-        "sl": _dist_obj(sl_price, entry),
+        "sl": _dist_obj(sl_price, entry_ref),
         "sl_style": tp.get("sl_style", "STRUCTURAL SL"),
         "sl_atr_mult": tp.get("sl_atr_mult"),
-        "be_trigger": _dist_obj(be_price, entry),
-        "tp1": {**_dist_obj(tp1_price, entry), "rr": tp["tp1"]["rr"]},
-        "tp2": {**_dist_obj(tp2_price, entry), "rr": tp["tp2"]["rr"]},
-        "tp3": {**_dist_obj(tp3_price, entry), "rr": tp["tp3"]["rr"]},
+        "tp": tp_obj,
+        "tp1": tp_obj,
         "atr": tp["atr"],
         # For SELL: nearest invalidation is Supply (above), nearest liquidity target is SSL/Support (below)
         "nearest_support": _inv(tp["nearest_resistance"]),

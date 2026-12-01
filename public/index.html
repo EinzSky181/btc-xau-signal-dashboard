@@ -86,10 +86,10 @@
               <div>
                 <div class="asset-symbol-row">
                   <span class="asset-symbol">BTC/USD</span>
-                  <span class="tag-chip">CRYPTO</span>
+                  <span class="tag-chip">IC MARKETS</span>
                   <span class="active-view-tag">CHART AKTIF</span>
                 </div>
-                <div class="asset-feed-sub" id="btc-feed">Binance Spot (BTCUSDT)</div>
+                <div class="asset-feed-sub" id="btc-feed">TradingView ICMARKETS:BTCUSD</div>
               </div>
             </div>
             <div class="asset-price-row">
@@ -124,12 +124,8 @@
             <div class="mini-level-val sl mono" id="btc-sl">--</div>
           </div>
           <div class="mini-level">
-            <div class="mini-level-lbl" id="btc-tp1-lbl">TP1 (1:1.2)</div>
-            <div class="mini-level-val tp mono" id="btc-tp1">--</div>
-          </div>
-          <div class="mini-level">
-            <div class="mini-level-lbl" id="btc-tp2-lbl">TP2 (1:2.2)</div>
-            <div class="mini-level-val tp mono" id="btc-tp2">--</div>
+            <div class="mini-level-lbl" id="btc-tp-lbl">Target TP (1:2)</div>
+            <div class="mini-level-val tp mono" id="btc-tp">--</div>
           </div>
         </div>
 
@@ -145,9 +141,9 @@
             <span class="hero-perf-sub" id="btc-open">0 open</span>
           </div>
           <div class="hero-perf-box">
-            <span class="hero-perf-lbl">Net R / PF</span>
-            <span class="hero-perf-val" id="btc-netr">0.0R</span>
-            <span class="hero-perf-sub" id="btc-pf">PF --</span>
+            <span class="hero-perf-lbl" id="btc-pips-lbl">Total TP / SL USD</span>
+            <span class="hero-perf-val" id="btc-netr">+$0</span>
+            <span class="hero-perf-sub" id="btc-pf">TP +0 • SL -0</span>
           </div>
         </div>
 
@@ -167,10 +163,10 @@
               <div>
                 <div class="asset-symbol-row">
                   <span class="asset-symbol">XAU/USD</span>
-                  <span class="tag-chip">GOLD SPOT</span>
+                  <span class="tag-chip">IC MARKETS</span>
                   <span class="active-view-tag">CHART AKTIF</span>
                 </div>
-                <div class="asset-feed-sub" id="xau-feed">XAUUSDT + Swissquote Spot Ref</div>
+                <div class="asset-feed-sub" id="xau-feed">TradingView ICMARKETS:XAUUSD • Spot-Aligned</div>
               </div>
             </div>
             <div class="asset-price-row">
@@ -207,12 +203,8 @@
             <div class="mini-level-val sl mono" id="xau-sl">--</div>
           </div>
           <div class="mini-level">
-            <div class="mini-level-lbl" id="xau-tp1-lbl">TP1 (1:1.2)</div>
-            <div class="mini-level-val tp mono" id="xau-tp1">--</div>
-          </div>
-          <div class="mini-level">
-            <div class="mini-level-lbl" id="xau-tp2-lbl">TP2 (1:2.2)</div>
-            <div class="mini-level-val tp mono" id="xau-tp2">--</div>
+            <div class="mini-level-lbl" id="xau-tp-lbl">Target TP (1:2)</div>
+            <div class="mini-level-val tp mono" id="xau-tp">--</div>
           </div>
         </div>
 
@@ -228,9 +220,9 @@
             <span class="hero-perf-sub" id="xau-open">0 open</span>
           </div>
           <div class="hero-perf-box">
-            <span class="hero-perf-lbl">Net R / PF</span>
-            <span class="hero-perf-val" id="xau-netr">0.0R</span>
-            <span class="hero-perf-sub" id="xau-pf">PF --</span>
+            <span class="hero-perf-lbl" id="xau-pips-lbl">Total TP / SL Pips</span>
+            <span class="hero-perf-val" id="xau-netr">+0.0 pips</span>
+            <span class="hero-perf-sub" id="xau-pf">TP +0 • SL -0</span>
           </div>
         </div>
 
@@ -250,40 +242,63 @@
         <div class="panel">
           <div class="panel-header">
             <div class="panel-title">
-              <span id="chart-title">BTC/USD • M15 Live Chart</span>
-              <span class="tag-chip" id="chart-mode-chip">BALANCED</span>
+              <span id="chart-title">ICMARKETS:BTCUSD • M15 Live Chart</span>
+              <span class="tag-chip" id="chart-mode-chip">SMC / FVG</span>
             </div>
-            <div class="chart-toggles" id="chart-toggles">
-              <button class="toggle-chip on" data-layer="smc"><span class="swatch" style="background:#c084fc"></span>SMC / FVG</button>
-              <button class="toggle-chip on" data-layer="ema9"><span class="swatch" style="background:#2dd4bf"></span>EMA 9</button>
-              <button class="toggle-chip on" data-layer="ema20"><span class="swatch" style="background:#38bdf8"></span>EMA 20</button>
-              <button class="toggle-chip on" data-layer="ema50"><span class="swatch" style="background:#f59e0b"></span>EMA 50</button>
-              <button class="toggle-chip on" data-layer="ema200"><span class="swatch" style="background:#a78bfa"></span>EMA 200</button>
-              <button class="toggle-chip on" data-layer="vwap"><span class="swatch" style="background:#f472b6"></span>VWAP</button>
-              <button class="toggle-chip on" data-layer="limitBox"><span class="swatch" style="background:#38bdf8"></span>Limit Box</button>
-              <button class="toggle-chip on" data-layer="levels"><span class="swatch" style="background:#10b981"></span>SL/TP Lines</button>
-              <button class="toggle-chip on" data-layer="markers"><span class="swatch" style="background:#34d399"></span>Signal Markers</button>
+            <div class="segmented" id="chart-engine-group" aria-label="Chart Engine">
+              <button data-engine="tradingview" class="tv-btn active" title="Chart Live TradingView Broker IC Markets (ICMARKETS:BTCUSD / ICMARKETS:XAUUSD)">TradingView (IC Markets)</button>
+              <button data-engine="overlay" class="ov-btn" title="Chart Signal dengan Kotak Limit Zone (Cicil), Fixed SL, TP 1:2, FVG &amp; Panah BUY/SELL">Signal Box Chart</button>
             </div>
           </div>
 
-          <div class="ohlc-bar mono" id="ohlc-bar">
-            <span>O: <strong id="oh-o">--</strong></span>
-            <span>H: <strong id="oh-h">--</strong></span>
-            <span>L: <strong id="oh-l">--</strong></span>
-            <span>C: <strong id="oh-c">--</strong></span>
-            <span>EMA20: <strong id="oh-e20" style="color:#38bdf8">--</strong></span>
-            <span>EMA50: <strong id="oh-e50" style="color:#f59e0b">--</strong></span>
-            <span>ATR(14): <strong id="oh-atr">--</strong></span>
-            <span>ADX(14): <strong id="oh-adx">--</strong></span>
+          <!-- TradingView Official IC Markets Live Chart Container -->
+          <div id="tv-chart-wrap">
+            <div class="tv-levels-bar mono" id="tv-levels-bar">
+              <span class="tv-broker-tag" id="tv-symbol-pill">ICMARKETS:BTCUSD</span>
+              <div class="tv-lvl-group">
+                <span>Zone Cicil: <strong style="color:#38bdf8" id="tv-bar-zone">--</strong></span>
+                <span>SL: <strong style="color:#fb7185" id="tv-bar-sl">--</strong></span>
+                <span>TP (1:2): <strong style="color:#34d399" id="tv-bar-tp">--</strong></span>
+              </div>
+            </div>
+            <div id="tv-widget-host"></div>
           </div>
 
-          <div id="price-chart"></div>
+          <!-- Signal Overlay Chart (Shaded Limit Zone Box + Markers + SL/TP) -->
+          <div id="lw-chart-wrap" style="display:none;">
+            <div class="lw-toggles-bar">
+              <div class="chart-toggles" id="chart-toggles">
+                <button class="toggle-chip on" data-layer="smc"><span class="swatch" style="background:#c084fc"></span>SMC / FVG</button>
+                <button class="toggle-chip on" data-layer="ema9"><span class="swatch" style="background:#2dd4bf"></span>EMA 9</button>
+                <button class="toggle-chip on" data-layer="ema20"><span class="swatch" style="background:#38bdf8"></span>EMA 20</button>
+                <button class="toggle-chip on" data-layer="ema50"><span class="swatch" style="background:#f59e0b"></span>EMA 50</button>
+                <button class="toggle-chip on" data-layer="ema200"><span class="swatch" style="background:#a78bfa"></span>EMA 200</button>
+                <button class="toggle-chip on" data-layer="vwap"><span class="swatch" style="background:#f472b6"></span>VWAP</button>
+                <button class="toggle-chip on" data-layer="limitBox"><span class="swatch" style="background:#38bdf8"></span>Limit Box</button>
+                <button class="toggle-chip on" data-layer="levels"><span class="swatch" style="background:#10b981"></span>SL/TP Lines</button>
+                <button class="toggle-chip on" data-layer="markers"><span class="swatch" style="background:#34d399"></span>Signal Markers</button>
+              </div>
+            </div>
 
-          <div class="rsi-header mono">
-            <span>RSI(14): <strong id="sub-rsi" style="color:#38bdf8">--</strong> &nbsp;|&nbsp; StochRSI: <strong id="sub-stoch">--</strong> &nbsp;|&nbsp; MACD Hist: <strong id="sub-macd">--</strong></span>
-            <span id="sub-pattern" style="color:#cbd5e1">Candle: --</span>
+            <div class="ohlc-bar mono" id="ohlc-bar">
+              <span>O: <strong id="oh-o">--</strong></span>
+              <span>H: <strong id="oh-h">--</strong></span>
+              <span>L: <strong id="oh-l">--</strong></span>
+              <span>C: <strong id="oh-c">--</strong></span>
+              <span>EMA20: <strong id="oh-e20" style="color:#38bdf8">--</strong></span>
+              <span>EMA50: <strong id="oh-e50" style="color:#f59e0b">--</strong></span>
+              <span>ATR(14): <strong id="oh-atr">--</strong></span>
+              <span>ADX(14): <strong id="oh-adx">--</strong></span>
+            </div>
+
+            <div id="price-chart"></div>
+
+            <div class="rsi-header mono">
+              <span>RSI(14): <strong id="sub-rsi" style="color:#38bdf8">--</strong> &nbsp;|&nbsp; StochRSI: <strong id="sub-stoch">--</strong> &nbsp;|&nbsp; MACD Hist: <strong id="sub-macd">--</strong></span>
+              <span id="sub-pattern" style="color:#cbd5e1">Candle: --</span>
+            </div>
+            <div id="rsi-chart"></div>
           </div>
-          <div id="rsi-chart"></div>
         </div>
 
         <!-- MTF Alignment & Lot Calculator Side-by-Side -->
@@ -314,8 +329,8 @@
             <div class="panel-header">
               <div class="panel-title">Kalkulator Lot &amp; Risiko</div>
               <div class="segmented" id="entry-mode-group">
-                <button data-entry="market" class="active">Market</button>
-                <button data-entry="limit">Limit Mid</button>
+                <button data-entry="limit" class="active">Limit Mid</button>
+                <button data-entry="market">Market</button>
               </div>
             </div>
             <div class="panel-body">
@@ -351,16 +366,12 @@
 
               <div class="calc-pnl-grid mono" id="calc-pnl-grid">
                 <div class="calc-pnl-box">
-                  <div style="font-size:10.5px; color:var(--text-muted);" id="calc-tp1-lbl">Est. TP1</div>
-                  <div style="font-size:13.5px; font-weight:700; color:var(--emerald-bright); margin-top:2px;" id="calc-tp1-usd">+$0</div>
+                  <div style="font-size:10.5px; color:var(--text-muted);" id="calc-tp-lbl">Est. Profit TP (1:2)</div>
+                  <div style="font-size:15px; font-weight:800; color:var(--emerald-bright); margin-top:2px;" id="calc-tp-usd">+$0.00</div>
                 </div>
                 <div class="calc-pnl-box">
-                  <div style="font-size:10.5px; color:var(--text-muted);">Est. TP2</div>
-                  <div style="font-size:13.5px; font-weight:700; color:var(--emerald-bright); margin-top:2px;" id="calc-tp2-usd">+$0</div>
-                </div>
-                <div class="calc-pnl-box">
-                  <div style="font-size:10.5px; color:var(--text-muted);">Est. TP3</div>
-                  <div style="font-size:13.5px; font-weight:700; color:var(--emerald-bright); margin-top:2px;" id="calc-tp3-usd">+$0</div>
+                  <div style="font-size:10.5px; color:var(--text-muted);">Risk : Reward</div>
+                  <div style="font-size:15px; font-weight:800; color:var(--sky); margin-top:2px;" id="calc-rr-val">1 : 2.00</div>
                 </div>
               </div>
             </div>
@@ -377,7 +388,7 @@
           </div>
           <div class="perf-kpi-grid mono">
             <div class="perf-kpi-card">
-              <div class="perf-kpi-lbl">Win Rate (≥TP1)</div>
+              <div class="perf-kpi-lbl">Win Rate (TP 1:2)</div>
               <div class="perf-kpi-num" id="kpi-wr">--</div>
               <div class="perf-kpi-sub" id="kpi-wr-sub">0W / 0L</div>
             </div>
@@ -387,38 +398,38 @@
               <div class="perf-kpi-sub" id="kpi-total-sub">0 closed • 0 open</div>
             </div>
             <div class="perf-kpi-card">
-              <div class="perf-kpi-lbl">Net Return (R)</div>
-              <div class="perf-kpi-num" id="kpi-netr">0.00R</div>
-              <div class="perf-kpi-sub">Partial TP + SL ke BE</div>
+              <div class="perf-kpi-lbl" id="kpi-tp-lbl">Total TP Pips</div>
+              <div class="perf-kpi-num" id="kpi-tp-pips" style="color:var(--emerald-bright)">+0.0</div>
+              <div class="perf-kpi-sub" id="kpi-tp-sub">0 trade TP (1:2)</div>
+            </div>
+            <div class="perf-kpi-card">
+              <div class="perf-kpi-lbl" id="kpi-sl-lbl">Total SL Pips</div>
+              <div class="perf-kpi-num" id="kpi-sl-pips" style="color:#fb7185">-0.0</div>
+              <div class="perf-kpi-sub" id="kpi-sl-sub">0 trade kena SL</div>
+            </div>
+            <div class="perf-kpi-card">
+              <div class="perf-kpi-lbl" id="kpi-net-lbl">Net Pips</div>
+              <div class="perf-kpi-num" id="kpi-netr">+0.0</div>
+              <div class="perf-kpi-sub">Total TP − Total SL</div>
             </div>
             <div class="perf-kpi-card">
               <div class="perf-kpi-lbl">Profit Factor</div>
               <div class="perf-kpi-num" id="kpi-pf">--</div>
-              <div class="perf-kpi-sub">Gross Win / Loss</div>
-            </div>
-            <div class="perf-kpi-card">
-              <div class="perf-kpi-lbl">Avg Max R</div>
-              <div class="perf-kpi-num" id="kpi-avgr">--</div>
-              <div class="perf-kpi-sub">Rata-rata peak R</div>
-            </div>
-            <div class="perf-kpi-card">
-              <div class="perf-kpi-lbl">Best Trade</div>
-              <div class="perf-kpi-num" id="kpi-bestr" style="color:var(--emerald-bright)">--</div>
-              <div class="perf-kpi-sub" id="kpi-tp-breakdown">TP2: 0 • TP3: 0</div>
+              <div class="perf-kpi-sub">Total TP / Total SL</div>
             </div>
           </div>
           <div class="table-scroll">
             <table class="hist-table">
               <thead>
                 <tr>
-                  <th>Waktu (WIB)</th>
+                  <th>Waktu Fill (WIB)</th>
                   <th>Signal</th>
                   <th>Score</th>
-                  <th>Entry</th>
+                  <th>Entry (Limit)</th>
                   <th>SL</th>
-                  <th>TP1 / TP2 / TP3</th>
+                  <th>TP (1:2)</th>
                   <th>Trigger</th>
-                  <th>Hasil (Max R)</th>
+                  <th id="hist-outcome-th">Hasil (Pips)</th>
                 </tr>
               </thead>
               <tbody id="hist-tbody">
@@ -471,14 +482,14 @@
 
             <div class="setup-grid">
               <div class="setup-box">
-                <div class="setup-lbl"><span id="tp-entry-lbl">Market Entry</span><span id="tp-entry-tag" class="mono">LIVE</span></div>
+                <div class="setup-lbl"><span id="tp-entry-lbl">Buy Limit Entry</span><span id="tp-entry-tag" class="mono">LIMIT</span></div>
                 <div class="setup-price mono" id="tp-market">--</div>
                 <div class="setup-meta" id="tp-sup-res">Support: --</div>
               </div>
               <div class="setup-box limit-box">
-                <div class="setup-lbl"><span id="tp-limit-lbl">Buy Limit Zone</span><span style="color:var(--sky)">PULLBACK</span></div>
+                <div class="setup-lbl"><span id="tp-limit-lbl">Buy Limit Zone</span><span style="color:var(--sky)">AREA CICIL</span></div>
                 <div class="setup-price mono" style="font-size:13.5px; color:var(--sky);" id="tp-limit-zone">--</div>
-                <div class="setup-meta">Area cicil / antre ideal</div>
+                <div class="setup-meta" id="tp-live-ref">Area cicil / antre ideal</div>
               </div>
               <div class="setup-box sl-box full">
                 <div class="setup-lbl">
@@ -494,26 +505,16 @@
             </div>
 
             <div class="tp-list">
-              <div class="tp-row">
-                <span class="tp-tag">TP 1 <span class="rr-pill" id="tp-1-rr">1:1.2</span></span>
-                <span class="mono" style="font-weight:700;" id="tp-1-price">--</span>
-                <span class="mono" style="color:var(--text-secondary); font-size:11.5px;" id="tp-1-dist">--</span>
-              </div>
-              <div class="tp-row">
-                <span class="tp-tag">TP 2 <span class="rr-pill" id="tp-2-rr">1:2.2</span></span>
-                <span class="mono" style="font-weight:700;" id="tp-2-price">--</span>
-                <span class="mono" style="color:var(--text-secondary); font-size:11.5px;" id="tp-2-dist">--</span>
-              </div>
-              <div class="tp-row">
-                <span class="tp-tag">TP 3 <span class="rr-pill" id="tp-3-rr">1:3.5</span></span>
-                <span class="mono" style="font-weight:700;" id="tp-3-price">--</span>
-                <span class="mono" style="color:var(--text-secondary); font-size:11.5px;" id="tp-3-dist">--</span>
+              <div class="tp-row" style="padding:11px 13px;">
+                <span class="tp-tag">TAKE PROFIT <span class="rr-pill" id="tp-rr">1:2 • 100%</span></span>
+                <span class="mono" style="font-weight:800; font-size:15px; color:var(--emerald-bright);" id="tp-price">--</span>
+                <span class="mono" style="color:var(--text-secondary); font-size:11.5px;" id="tp-dist">--</span>
               </div>
             </div>
 
-            <div class="be-note" id="be-note">
-              <span id="be-label">🛡 Geser SL ke BE (saat TP1):</span>
-              <strong class="mono" id="tp-be">--</strong>
+            <div class="be-note" id="tp-ref-note">
+              <span id="tp-ref-label">🎯 Acuan Target 1:2:</span>
+              <strong class="mono" id="tp-ref-val">Zona Entry (Tetap)</strong>
             </div>
           </div>
         </div>
@@ -532,7 +533,7 @@
     </section>
 
     <footer class="footer-note">
-      Data live dari Binance Spot (BTCUSDT), Binance Gold Perp (XAUUSDT) &amp; Swissquote Forex Spot Reference (XAU/USD).
+      Chart live TradingView broker IC Markets (ICMARKETS:BTCUSD &amp; ICMARKETS:XAUUSD) • Engine analisis Spot-Aligned (XAU/USD 1 pip = $0.10, misal 3650 → 3653 = 30 pips).
       Alat bantu analisis teknikal — bukan saran keuangan. Selalu gunakan Stop Loss &amp; manajemen risiko disiplin.
     </footer>
   </main>
