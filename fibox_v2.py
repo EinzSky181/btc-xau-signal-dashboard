@@ -762,6 +762,18 @@ def evaluate_fibox_v2_bar(
     if poi_low > poi_high:
         poi_low, poi_high = poi_high, poi_low
     limit_mid = (poi_low + poi_high) / 2.0
+    # Enforce broker limit-order geometry: BUY Limit Zone must sit at or below live price
+    if poi_low > price - 0.05 * atr5_s or limit_mid > price + 0.05 * atr5_s:
+        recent_m5_lo = min(m5_candles[j]["low"] for j in range(max(0, atr5_ref_idx - 8), atr5_ref_idx + 1))
+        zw = max(0.30 * atr5_s, min(0.90 * atr5_s, poi_high - poi_low))
+        base_lo = min(recent_m5_lo, price - 0.15 * atr5_s)
+        if price - base_lo > 2.0 * atr5_s:
+            base_lo = price - 0.85 * atr5_s
+        poi_low = base_lo
+        poi_high = min(price, poi_low + zw)
+        if poi_high - poi_low < 0.15 * atr5_s:
+            poi_low = poi_high - zw
+        limit_mid = (poi_low + poi_high) / 2.0
     zone_start = (
         active_m5_fvgs[0]["time"]
         if active_m5_fvgs

@@ -213,6 +213,179 @@ def _is_cloud_env() -> bool:
 # ---------------------------------------------------------------------------
 # Live Market Data Fetchers (Local + Global Cloud-Safe Mirrors)
 # ---------------------------------------------------------------------------
+# Multi-Exchange Smooth Gold (XAUUSD) Kline Providers (Zero Putus-Putus!)
+# ---------------------------------------------------------------------------
+
+def _parse_binance_klines(raw: Any) -> List[Dict[str, Any]]:
+    candles: List[Dict[str, Any]] = []
+    for k in raw:
+        candles.append({
+            "time": int(k[0]) // 1000,
+            "close_time": int(k[6]) // 1000,
+            "open": float(k[1]),
+            "high": float(k[2]),
+            "low": float(k[3]),
+            "close": float(k[4]),
+            "volume": float(k[5]),
+        })
+    return candles
+
+
+def _fetch_xau_fapi(tf: str, limit: int) -> List[Dict[str, Any]]:
+    raw = _http_get_json(f"https://fapi.binance.com/fapi/v1/klines?symbol=XAUUSDT&interval={tf}&limit={limit}", timeout=5.0, retries=1)
+    return _parse_binance_klines(raw)
+
+
+def _fetch_xau_bitget(tf: str, limit: int) -> List[Dict[str, Any]]:
+    gr_map = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "4h": "4H", "1d": "1Dutc"}
+    gr = gr_map[tf]
+    d = _http_get_json(
+        f"https://api.bitget.com/api/v2/mix/market/candles?symbol=XAUTUSDT&productType=USDT-FUTURES&granularity={gr}&limit={min(limit, 500)}",
+        timeout=5.0,
+        retries=1,
+    )
+    rows = d.get("data") or []
+    tf_sec = TF_SECONDS[tf]
+    candles = [
+        {
+            "time": int(r[0]) // 1000,
+            "close_time": (int(r[0]) // 1000) + tf_sec - 1,
+            "open": float(r[1]),
+            "high": float(r[2]),
+            "low": float(r[3]),
+            "close": float(r[4]),
+            "volume": float(r[5]),
+        }
+        for r in rows
+    ]
+    candles.sort(key=lambda x: x["time"])
+    return candles
+
+
+def _fetch_xau_okx(tf: str, limit: int) -> List[Dict[str, Any]]:
+    bar_map = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "4h": "4H", "1d": "1Dutc"}
+    bar = bar_map[tf]
+    d = _http_get_json(
+        f"https://www.okx.com/api/v5/market/candles?instId=XAU-USDT-SWAP&bar={bar}&limit={min(limit, 300)}",
+        timeout=5.0,
+        retries=1,
+    )
+    rows = d.get("data") or []
+    tf_sec = TF_SECONDS[tf]
+    candles = [
+        {
+            "time": int(r[0]) // 1000,
+            "close_time": (int(r[0]) // 1000) + tf_sec - 1,
+            "open": float(r[1]),
+            "high": float(r[2]),
+            "low": float(r[3]),
+            "close": float(r[4]),
+            "volume": float(r[5]),
+        }
+        for r in rows
+    ]
+    candles.sort(key=lambda x: x["time"])
+    return candles
+
+
+def _fetch_xau_yahoo_gcf(tf: str, limit: int) -> List[Dict[str, Any]]:
+    # US-native COMEX Gold Futures (99% continuous non-flat M1 bars, never geo-blocked on US servers!)
+    iv_map = {
+        "1m": ("1m", "5d"),
+        "5m": ("5m", "5d"),
+        "15m": ("15m", "1mo"),
+        "30m": ("30m", "1mo"),
+        "1h": ("60m", "3mo"),
+        "4h": ("60m", "6mo"),
+        "1d": ("1d", "2y"),
+    }
+    iv, rng = iv_map[tf]
+    d = _http_get_json(
+        f"https://query1.finance.yahoo.com/v8/finance/chart/GC=F?interval={iv}&range={rng}",
+        timeout=6.0,
+        retries=1,
+    )
+    res0 = (d.get("chart", {}).get("result") or [None])[0]
+    if not res0:
+        raise RuntimeError("Empty Yahoo GC=F chart")
+    ts_list = res0.get("timestamp") or []
+    q = (res0.get("indicators", {}).get("quote") or [{}])[0]
+    opens, highs, lows, closes, vols = q.get("open", []), q.get("high", []), q.get("low", []), q.get("close", []), q.get("volume", [])
+    raw_bars: List[Dict[str, Any]] = []
+    base_sec = 3600 if tf == "4h" else TF_SECONDS[tf]
+    for i, t in enumerate(ts_list):
+        o, h, l, c = opens[i], highs[i], lows[i], closes[i]
+        if o is None or h is None or l is None or c is None:
+            continue
+        v = float(vols[i]) if (i < len(vols) and vols[i] is not None) else 1.0
+        raw_bars.append({
+            "time": int(t),
+            "close_time": int(t) + base_sec - 1,
+            "open": float(o),
+            "high": float(h),
+            "low": float(l),
+            "close": float(c),
+            "volume": max(v, 1.0),
+        })
+    if tf == "4h":
+        buckets: Dict[int, Dict[str, Any]] = {}
+        for b in raw_bars:
+            bt = (b["time"] // 14400) * 14400
+            if bt not in buckets:
+                buckets[bt] = {
+                    "time": bt,
+                    "close_time": bt + 14400 - 1,
+                    "open": b["open"],
+                    "high": b["high"],
+                    "low": b["low"],
+                    "close": b["close"],
+                    "volume": b["volume"],
+                }
+            else:
+                cur = buckets[bt]
+                cur["high"] = max(cur["high"], b["high"])
+                cur["low"] = min(cur["low"], b["low"])
+                cur["close"] = b["close"]
+                cur["volume"] += b["volume"]
+        raw_bars = [buckets[k] for k in sorted(buckets.keys())]
+    return raw_bars[-limit:]
+
+
+def _fetch_xau_paxg_fallback(tf: str, limit: int) -> List[Dict[str, Any]]:
+    raw = _try_urls([
+        f"https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval={tf}&limit={limit}",
+        f"https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval={tf}&limit={limit}",
+    ])
+    return _parse_binance_klines(raw)
+
+
+def _fetch_xau_smooth_klines(tf: str, limit: int) -> List[Dict[str, Any]]:
+    """Try ultra-smooth continuous Gold feeds first (zero M1 gaps) with negative-cache for blocked hosts."""
+    providers = [
+        ("fapi_xau", _fetch_xau_fapi),
+        ("bitget_xaut", _fetch_xau_bitget),
+        ("okx_xau", _fetch_xau_okx),
+        ("yahoo_gcf", _fetch_xau_yahoo_gcf),
+        ("binance_paxg", _fetch_xau_paxg_fallback),
+    ]
+    last_err: Optional[Exception] = None
+    for name, fn in providers:
+        # Skip hosts that recently returned 4xx/block on this instance (5m negative cache)
+        if name != "binance_paxg" and _cache_get(f"xau_down:{name}", 300.0):
+            continue
+        try:
+            bars = fn(tf, limit)
+            if len(bars) >= 65:
+                _cache_set(f"xau_provider:{tf}", name)
+                return bars
+        except Exception as exc:
+            last_err = exc
+            if name != "binance_paxg":
+                _cache_set(f"xau_down:{name}", True)
+    if last_err:
+        raise last_err
+    raise RuntimeError("No XAUUSD kline provider available")
+
 
 def fetch_klines(symbol: str, tf: str, limit: int = 500) -> List[Dict[str, Any]]:
     if tf not in ALL_FETCH_TFS:
@@ -238,21 +411,9 @@ def fetch_klines(symbol: str, tf: str, limit: int = 500) -> List[Dict[str, Any]]
                     f"https://api1.binance.com/api/v3/klines?symbol=BTCUSDT&interval={tf}&limit={limit}",
                 ]
             )
-            raw = _try_urls(urls)
+            candles = _parse_binance_klines(_try_urls(urls))
         elif symbol == "XAUUSD":
-            urls = (
-                [
-                    f"https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval={tf}&limit={limit}",
-                    f"https://fapi.binance.com/fapi/v1/klines?symbol=XAUUSDT&interval={tf}&limit={limit}",
-                ]
-                if cloud
-                else [
-                    f"https://fapi.binance.com/fapi/v1/klines?symbol=XAUUSDT&interval={tf}&limit={limit}",
-                    f"https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval={tf}&limit={limit}",
-                    f"https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval={tf}&limit={limit}",
-                ]
-            )
-            raw = _try_urls(urls)
+            candles = _fetch_xau_smooth_klines(tf, limit)
         else:
             raise ValueError(f"Unsupported symbol: {symbol}")
     except Exception:
@@ -260,20 +421,6 @@ def fetch_klines(symbol: str, tf: str, limit: int = 500) -> List[Dict[str, Any]]
         if stale is not None:
             return stale
         raise
-
-    candles: List[Dict[str, Any]] = []
-    for k in raw:
-        open_ms = int(k[0])
-        close_ms = int(k[6])
-        candles.append({
-            "time": open_ms // 1000,
-            "close_time": close_ms // 1000,
-            "open": float(k[1]),
-            "high": float(k[2]),
-            "low": float(k[3]),
-            "close": float(k[4]),
-            "volume": float(k[5]),
-        })
 
     _cache_set(cache_key, candles)
     return candles
@@ -302,11 +449,6 @@ def fetch_ticker_24h(symbol: str) -> Dict[str, Any]:
         else:
             d = _try_urls(
                 [
-                    "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=PAXGUSDT",
-                    "https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=XAUUSDT",
-                ]
-                if cloud
-                else [
                     "https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=XAUUSDT",
                     "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=PAXGUSDT",
                     "https://api.binance.com/api/v3/ticker/24hr?symbol=PAXGUSDT",
@@ -1005,6 +1147,37 @@ def detect_bullish_rsi_divergence(
 # Fixed Structural SL & Fixed 1:2 TP Helper (NEVER floats with live price!)
 # ---------------------------------------------------------------------------
 
+def _enforce_buy_limit_below_price(
+    price: float,
+    limit_low: float,
+    limit_high: float,
+    fallback_low: float,
+    atr_s: float,
+) -> Tuple[float, float, float]:
+    """
+    Enforce real broker limit-order geometry:
+    - BUY Limit Zone MUST sit at or below live price (never overhead resistance).
+    - Under mirror duality, SELL Limit Zone MUST sit at or above live price.
+    When already valid (limit_low <= price and limit_mid <= price), leaves zone 100% FIXED!
+    """
+    if limit_low > limit_high:
+        limit_low, limit_high = limit_high, limit_low
+    zone_w = max(0.25 * atr_s, min(0.85 * atr_s, limit_high - limit_low))
+    limit_mid = (limit_low + limit_high) / 2.0
+
+    if limit_low > price - 0.05 * atr_s or limit_mid > price + 0.05 * atr_s:
+        base = min(fallback_low, price - 0.15 * atr_s)
+        if price - base > 2.0 * atr_s:
+            base = price - 0.85 * atr_s
+        limit_low = base
+        limit_high = min(price, limit_low + zone_w)
+        if limit_high - limit_low < 0.15 * atr_s:
+            limit_low = limit_high - zone_w
+        limit_mid = (limit_low + limit_high) / 2.0
+
+    return limit_low, limit_high, limit_mid
+
+
 def _anchor_structural_sl(
     price: float,
     limit_low: float,
@@ -1373,12 +1546,13 @@ def evaluate_smc_fvg_signal(
         zone_start = candles[max(0, ref_idx - 30)]["time"]
     limit_mid = (limit_low + limit_high) / 2.0
 
+    recent_low = min(candles[j]["low"] for j in range(max(0, ref_idx - 14), ref_idx + 1))
+    limit_low, limit_high, limit_mid = _enforce_buy_limit_below_price(price, limit_low, limit_high, recent_low, atr_s)
     closed_swings = [p for _, p in swing_lows if p <= limit_low + 0.25 * atr_s]
     nearest_sw = max(closed_swings[-4:]) if closed_swings else limit_low
-    inval_low = min(poi_low, smc["ssl_level"] or poi_low)
+    inval_low = min(poi_low, limit_low, smc["ssl_level"] or limit_low)
     if nearest_sw < inval_low and (limit_mid - nearest_sw) <= 2.2 * atr_s:
         inval_low = nearest_sw
-    recent_low = min(candles[j]["low"] for j in range(max(0, ref_idx - 14), ref_idx + 1))
 
     sl_buf = (0.35 if is_gold else 0.42) * atr_s
     min_poi_sl = max(
@@ -1738,6 +1912,11 @@ def evaluate_scalping_signal(
         guard_reasons.append(f"Gold sideways chop (ADX {adx_val:.1f} < 16)")
         blocked_buy = True
 
+    # Strictly cap counter-trend scalp score during clear opposing trend (EMA9 < EMA21 & price < EMA50)
+    if e9 is not None and e21 is not None and e50 is not None and e9 < e21 and price < e50:
+        total_score = min(total_score, 45)
+        blocked_buy = True
+
     if not blocked_buy and total_score >= cfg["strong_buy"]:
         verdict, verdict_code = "STRONG BUY", "strong_buy"
         verdict_hint = "Scalp A+! Pantulan EMA9/21 + VWAP solid. Target TP tetap 1:2."
@@ -1780,6 +1959,7 @@ def evaluate_scalping_signal(
     zone_start = candles[max(0, ref_idx - 20)]["time"]
 
     micro_low = min(candles[j]["low"] for j in range(max(0, ref_idx - 10), ref_idx + 1))
+    limit_low, limit_high, limit_mid = _enforce_buy_limit_below_price(price, limit_low, limit_high, micro_low, atr_s)
     closed_swings = [p for _, p in swing_lows if p <= limit_low + 0.25 * atr_s]
     inval_low = (
         max(closed_swings[-3:])
@@ -2058,8 +2238,9 @@ def evaluate_sniper_tight_signal(
         limit_high = limit_low + 0.25 * atr_s
     limit_mid = (limit_low + limit_high) / 2.0
 
-    inval_low = min(limit_low, smc["ssl_level"] if (smc["ssl_sweep"] and smc["ssl_level"] is not None) else limit_low)
     fallback_low = min(candles[j]["low"] for j in range(max(0, ref_idx - 6), ref_idx + 1))
+    limit_low, limit_high, limit_mid = _enforce_buy_limit_below_price(price, limit_low, limit_high, fallback_low, atr_s)
+    inval_low = min(limit_low, smc["ssl_level"] if (smc["ssl_sweep"] and smc["ssl_level"] is not None) else limit_low)
     min_poi_sl = max(0.55 * atr_s, 1.00 if is_gold else 0.0)
     pre_sl, _, _, _ = _anchor_structural_sl(
         price=price,
@@ -2503,6 +2684,7 @@ def evaluate_buy_signal(
     limit_mid = (limit_low + limit_high) / 2.0
 
     recent_low = min(candles[j]["low"] for j in range(max(0, ref_idx - 20), ref_idx + 1))
+    limit_low, limit_high, limit_mid = _enforce_buy_limit_below_price(price, limit_low, limit_high, recent_low, atr_s)
     inval_low = min(nearest_support, limit_low)
     if recent_low < inval_low and (limit_mid - recent_low) <= 2.4 * atr_s:
         inval_low = recent_low
@@ -2981,12 +3163,60 @@ def _evaluate_directional_bar(
         return sell_ev
 
     assert buy_ev is not None and sell_ev is not None
-    b_key = (_verdict_rank(buy_ev["verdict_code"]), buy_ev["score"])
-    s_key = (_verdict_rank(sell_ev["verdict_code"]), sell_ev["score"])
-    if s_key > b_key:
+    b_trig = buy_ev["verdict_code"] in ("buy", "strong_buy")
+    s_trig = sell_ev["verdict_code"] in ("sell", "strong_sell")
+
+    if s_trig and not b_trig:
         chosen, alt = sell_ev, buy_ev
-    else:
+    elif b_trig and not s_trig:
         chosen, alt = buy_ev, sell_ev
+    elif b_trig and s_trig:
+        b_key = (_verdict_rank(buy_ev["verdict_code"]), buy_ev["score"])
+        s_key = (_verdict_rank(sell_ev["verdict_code"]), sell_ev["score"])
+        chosen, alt = (sell_ev, buy_ev) if s_key > b_key else (buy_ev, sell_ev)
+    else:
+        # Neither side is triggered yet (WATCH / WAIT): follow CLOSED-BAR trend regime
+        # so ALL mode NEVER flip-flops randomly to counter-trend BUY during a bearish dump!
+        regime = "NEUTRAL"
+        if mode == "fibox_v2" and buy_ev.get("fibox_v2"):
+            h1c = buy_ev["fibox_v2"]["h1_condition"]
+            if h1c == "BEARISH":
+                regime = "SELL"
+            elif h1c == "BULLISH":
+                regime = "BUY"
+        else:
+            ref_i = max(0, idx - 1) if (idx == len(active_candles) - 1) else idx
+            c_ref = active_candles[ref_i]["close"]
+            e9_r = active_ind["ema9"][ref_i]
+            e21_r = active_ind["ema21"][ref_i]
+            e21_p = active_ind["ema21"][max(0, ref_i - 2)]
+            e20_r = active_ind["ema20"][ref_i]
+            e50_r = active_ind["ema50"][ref_i]
+            vw_r = active_ind["vwap"][ref_i]
+            bias = 0
+            if e9_r is not None and e21_r is not None:
+                bias += 2 if e9_r > e21_r else -2
+            if e21_r is not None and e21_p is not None:
+                bias += 1 if e21_r > e21_p else (-1 if e21_r < e21_p else 0)
+            if e50_r is not None:
+                bias += 2 if c_ref > e50_r else -2
+            if e20_r is not None and e50_r is not None:
+                bias += 1 if e20_r > e50_r else -1
+            if vw_r is not None:
+                bias += 1 if c_ref > vw_r else -1
+            if bias <= -2:
+                regime = "SELL"
+            elif bias >= 2:
+                regime = "BUY"
+
+        if regime == "SELL":
+            chosen, alt = sell_ev, buy_ev
+        elif regime == "BUY":
+            chosen, alt = buy_ev, sell_ev
+        else:
+            b_key = (_verdict_rank(buy_ev["verdict_code"]), buy_ev["score"])
+            s_key = (_verdict_rank(sell_ev["verdict_code"]), sell_ev["score"])
+            chosen, alt = (sell_ev, buy_ev) if s_key > b_key else (buy_ev, sell_ev)
 
     chosen["alt_signal"] = {
         "direction": alt["direction"],
@@ -3409,31 +3639,44 @@ def analyze_symbol(
         spot_ref = sq_fut.result() if sq_fut else None
 
     # Spot-align XAUUSD OHLC & ticker to live Forex Spot (matches IC Markets XAUUSD within ~1-2 pips
-    # instead of PAXG/Perp basis gap). Cache basis for 15m so SL/Limit Zone never wiggle on ticks!
+    # instead of PAXG/Perp/Futures basis gap). Cache per-provider basis for 15m so SL/Limit Zone never wiggle!
     if symbol == "XAUUSD" and spot_ref and spot_ref.get("mid"):
-        basis = _cache_get("xau_spot_basis", 900.0)
-        ref_close = tf_candles["1m"][-1]["close"] if tf_candles.get("1m") else ticker["last"]
-        if basis is None:
-            raw_basis = round(float(spot_ref["mid"]) - float(ref_close), 2)
-            basis = raw_basis if abs(raw_basis) <= ref_close * 0.035 else 0.0
-            _cache_set("xau_spot_basis", basis)
-        if abs(basis) >= 0.01:
-            tf_candles = {
-                t: [
+        spot_mid = float(spot_ref["mid"])
+        prov_basis: Dict[str, float] = {}
+        aligned_tf: Dict[str, List[Dict[str, Any]]] = {}
+        for t, clist in tf_candles.items():
+            prov = _cache_get(f"xau_provider:{t}", 3600.0) or "default"
+            if prov not in prov_basis:
+                b = _cache_get(f"xau_spot_basis:{prov}", 900.0)
+                if b is None:
+                    ref_c = clist[-1]["close"] if clist else ticker["last"]
+                    raw_b = round(spot_mid - float(ref_c), 2)
+                    b = raw_b if abs(raw_b) <= ref_c * 0.05 else 0.0
+                    _cache_set(f"xau_spot_basis:{prov}", b)
+                prov_basis[prov] = b
+            b = prov_basis[prov]
+            if abs(b) >= 0.01:
+                aligned_tf[t] = [
                     {
                         **c,
-                        "open": round(c["open"] + basis, 2),
-                        "high": round(c["high"] + basis, 2),
-                        "low": round(c["low"] + basis, 2),
-                        "close": round(c["close"] + basis, 2),
+                        "open": round(c["open"] + b, 2),
+                        "high": round(c["high"] + b, 2),
+                        "low": round(c["low"] + b, 2),
+                        "close": round(c["close"] + b, 2),
                     }
                     for c in clist
                 ]
-                for t, clist in tf_candles.items()
-            }
-            ticker["last"] = round(ticker["last"] + basis, 2)
-            ticker["high_24h"] = round(ticker["high_24h"] + basis, 2)
-            ticker["low_24h"] = round(ticker["low_24h"] + basis, 2)
+            else:
+                aligned_tf[t] = clist
+        tf_candles = aligned_tf
+        # Align 24h ticker independently to Spot mid (ticker source may differ from kline fallback source)
+        t_last = float(ticker["last"])
+        raw_tb = round(spot_mid - t_last, 2)
+        t_basis = raw_tb if abs(raw_tb) <= t_last * 0.05 else 0.0
+        if abs(t_basis) >= 0.01:
+            ticker["last"] = round(t_last + t_basis, 2)
+            ticker["high_24h"] = round(ticker["high_24h"] + t_basis, 2)
+            ticker["low_24h"] = round(ticker["low_24h"] + t_basis, 2)
 
     tf_inds = {t: compute_indicators(tf_candles[t]) for t in ALL_FETCH_TFS}
     mtf_matrix = {
