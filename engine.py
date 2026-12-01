@@ -12,6 +12,7 @@ import concurrent.futures
 import datetime
 import json
 import math
+import os
 import threading
 import time
 import urllib.error
@@ -192,6 +193,13 @@ def _http_get_json(url: str, timeout: float = 8.0, retries: int = 2) -> Any:
             )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as err:
+            # Don't waste time retrying geo-blocks (451) or client errors (403/404)
+            last_err = err
+            if 400 <= err.code < 500:
+                break
+            if attempt + 1 < retries:
+                time.sleep(0.2)
         except Exception as err:
             last_err = err
             if attempt + 1 < retries:
@@ -209,6 +217,10 @@ def _try_urls(urls: List[str], timeout: float = 8.0) -> Any:
     raise last_err  # type: ignore[misc]
 
 
+def _is_cloud_env() -> bool:
+    return bool(os.environ.get("VERCEL") or os.environ.get("RENDER") or os.environ.get("RAILWAY_ENVIRONMENT"))
+
+
 # ---------------------------------------------------------------------------
 # Live Market Data Fetchers (Local + Global Cloud-Safe Mirrors)
 # ---------------------------------------------------------------------------
@@ -222,19 +234,36 @@ def fetch_klines(symbol: str, tf: str, limit: int = 500) -> List[Dict[str, Any]]
     if cached is not None:
         return cached
 
+    cloud = _is_cloud_env()
     try:
         if symbol == "BTCUSD":
-            raw = _try_urls([
-                f"https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval={tf}&limit={limit}",
-                f"https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval={tf}&limit={limit}",
-                f"https://api1.binance.com/api/v3/klines?symbol=BTCUSDT&interval={tf}&limit={limit}",
-            ])
+            urls = (
+                [
+                    f"https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval={tf}&limit={limit}",
+                    f"https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval={tf}&limit={limit}",
+                ]
+                if cloud
+                else [
+                    f"https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval={tf}&limit={limit}",
+                    f"https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval={tf}&limit={limit}",
+                    f"https://api1.binance.com/api/v3/klines?symbol=BTCUSDT&interval={tf}&limit={limit}",
+                ]
+            )
+            raw = _try_urls(urls)
         elif symbol == "XAUUSD":
-            raw = _try_urls([
-                f"https://fapi.binance.com/fapi/v1/klines?symbol=XAUUSDT&interval={tf}&limit={limit}",
-                f"https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval={tf}&limit={limit}",
-                f"https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval={tf}&limit={limit}",
-            ])
+            urls = (
+                [
+                    f"https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval={tf}&limit={limit}",
+                    f"https://fapi.binance.com/fapi/v1/klines?symbol=XAUUSDT&interval={tf}&limit={limit}",
+                ]
+                if cloud
+                else [
+                    f"https://fapi.binance.com/fapi/v1/klines?symbol=XAUUSDT&interval={tf}&limit={limit}",
+                    f"https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval={tf}&limit={limit}",
+                    f"https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval={tf}&limit={limit}",
+                ]
+            )
+            raw = _try_urls(urls)
         else:
             raise ValueError(f"Unsupported symbol: {symbol}")
     except Exception:
@@ -267,18 +296,33 @@ def fetch_ticker_24h(symbol: str) -> Dict[str, Any]:
     if cached is not None:
         return cached
 
+    cloud = _is_cloud_env()
     try:
         if symbol == "BTCUSD":
-            d = _try_urls([
-                "https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT",
-                "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT",
-            ])
+            d = _try_urls(
+                [
+                    "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT",
+                    "https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT",
+                ]
+                if cloud
+                else [
+                    "https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT",
+                    "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT",
+                ]
+            )
         else:
-            d = _try_urls([
-                "https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=XAUUSDT",
-                "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=PAXGUSDT",
-                "https://api.binance.com/api/v3/ticker/24hr?symbol=PAXGUSDT",
-            ])
+            d = _try_urls(
+                [
+                    "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=PAXGUSDT",
+                    "https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=XAUUSDT",
+                ]
+                if cloud
+                else [
+                    "https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=XAUUSDT",
+                    "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=PAXGUSDT",
+                    "https://api.binance.com/api/v3/ticker/24hr?symbol=PAXGUSDT",
+                ]
+            )
     except Exception:
         stale = _cache_get_stale(cache_key)
         if stale is not None:

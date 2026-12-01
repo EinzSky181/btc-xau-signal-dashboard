@@ -16,13 +16,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
-STATIC_DIR = BASE_DIR / "static"
+STATIC_DIR = (BASE_DIR / "public") if (BASE_DIR / "public").is_dir() else (BASE_DIR / "static")
 
 sys.path.insert(0, str(BASE_DIR))
 import engine  # noqa: E402
 
 
-class DashboardHandler(BaseHTTPRequestHandler):
+class handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args) -> None:  # noqa: A002
@@ -45,11 +45,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache_control)
-        self.send_header("Connection", "close")
+        if not os.environ.get("VERCEL"):
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
-        self.close_connection = True
 
     def _send_json(self, obj: object, status: int = HTTPStatus.OK) -> None:
         raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -112,10 +113,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self._send_bytes(safe_path.read_bytes(), mime, cache_control=cache_hdr)
 
 
+DashboardHandler = handler
+
+
 def main() -> None:
     host = os.environ.get("DASHBOARD_HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", os.environ.get("DASHBOARD_PORT", "8765")))
-    server = ThreadingHTTPServer((host, port), DashboardHandler)
+    server = ThreadingHTTPServer((host, port), handler)
     print(f"BTC & XAUUSD Buy Entry Dashboard running at http://127.0.0.1:{port} (bound {host}:{port})", flush=True)
     try:
         server.serve_forever()

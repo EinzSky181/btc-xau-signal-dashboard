@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "server.py": {
+      "maxDuration": 30,
+      "includeFiles": "{engine.py,fibox_v2.py,public/**,static/**}"
+    }
+  }
+}
